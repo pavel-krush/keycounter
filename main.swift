@@ -191,6 +191,7 @@ class KeyCounter {
     private var window: NSWindow?
     private var keyboardView: KeyboardView?
     private var updateTimer: Timer?
+    private var lastFlags: CGEventFlags = []
 
     // Key code to character mapping for common keys
     private let keyCodeMap: [UInt16: String] = [
@@ -276,8 +277,8 @@ class KeyCounter {
             exit(1)
         }
 
-        // Create event tap
-        let eventMask = (1 << CGEventType.keyDown.rawValue)
+        // Create event tap for both keyDown and flagsChanged events
+        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -304,15 +305,49 @@ class KeyCounter {
     }
 
     private func handleKeyEvent(event: CGEvent, type: CGEventType) {
-        guard type == .keyDown else { return }
+        if type == .keyDown {
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            keyCounts[keyCode, default: 0] += 1
+            totalKeys += 1
 
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        keyCounts[keyCode, default: 0] += 1
-        totalKeys += 1
+            // Print live feedback every 100 keys
+            if totalKeys % 100 == 0 {
+                print("Keys pressed: \(totalKeys)")
+            }
+        } else if type == .flagsChanged {
+            // Handle modifier key presses
+            let currentFlags = event.flags
+            let newFlags = currentFlags.rawValue & ~lastFlags.rawValue
 
-        // Print live feedback every 100 keys
-        if totalKeys % 100 == 0 {
-            print("Keys pressed: \(totalKeys)")
+            // Detect which modifier was pressed (not released)
+            if newFlags != 0 {
+                var keyCode: UInt16?
+
+                if currentFlags.contains(.maskControl) && !lastFlags.contains(.maskControl) {
+                    // Left or Right Control pressed
+                    keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 59 ? 59 : 62
+                } else if currentFlags.contains(.maskShift) && !lastFlags.contains(.maskShift) {
+                    // Left or Right Shift pressed
+                    keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 56 ? 56 : 60
+                } else if currentFlags.contains(.maskAlternate) && !lastFlags.contains(.maskAlternate) {
+                    // Left or Right Option pressed
+                    keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 58 ? 58 : 61
+                } else if currentFlags.contains(.maskCommand) && !lastFlags.contains(.maskCommand) {
+                    // Left or Right Command pressed
+                    keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 55 ? 55 : 54
+                }
+
+                if let keyCode = keyCode {
+                    keyCounts[keyCode, default: 0] += 1
+                    totalKeys += 1
+
+                    if totalKeys % 100 == 0 {
+                        print("Keys pressed: \(totalKeys)")
+                    }
+                }
+            }
+
+            lastFlags = currentFlags
         }
     }
 
