@@ -182,10 +182,10 @@ class KeyboardView: NSView {
     }
 }
 
-class KeyCounter {
+class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var keyCounts: [UInt16: Int] = [:]
     private var totalKeys: Int = 0
-    private let startTime = Date()
+    private var startTime = Date()
     private var eventTap: CFMachPort?
     private var signalSource: DispatchSourceSignal?
     private var window: NSWindow?
@@ -215,7 +215,12 @@ class KeyCounter {
         126: "Up Arrow"
     ]
 
-    init() {
+    override init() {
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        startTime = Date()
         setupWindow()
         setupEventTap()
         setupSignalHandlers()
@@ -236,12 +241,16 @@ class KeyCounter {
 
         window?.title = "KeyCounter Heatmap"
         window?.backgroundColor = NSColor.darkGray
+        window?.delegate = self
+        window?.isReleasedWhenClosed = false
 
         keyboardView = KeyboardView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
         window?.contentView = keyboardView
 
-        window?.makeKeyAndOrderFront(nil)
         window?.center()
+        window?.makeKeyAndOrderFront(nil)
+
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func setupUpdateTimer() {
@@ -355,13 +364,12 @@ class KeyCounter {
         // Block the SIGINT signal so it can be handled by DispatchSource
         signal(SIGINT, SIG_IGN)
 
-        let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
         sigintSource.setEventHandler { [weak self] in
             print("\n\n🛑 Stopping...")
             self?.cleanup()
             self?.displayStatistics()
-            CFRunLoopStop(CFRunLoopGetMain())
-            exit(0)
+            NSApplication.shared.terminate(nil)
         }
         sigintSource.resume()
 
@@ -378,6 +386,14 @@ class KeyCounter {
             CFMachPortInvalidate(tap)
             eventTap = nil
         }
+    }
+
+    // NSWindowDelegate method
+    func windowWillClose(_ notification: Notification) {
+        print("\n\n🛑 Window closed, stopping...")
+        cleanup()
+        displayStatistics()
+        NSApplication.shared.terminate(nil)
     }
 
     func displayStatistics() {
@@ -466,15 +482,12 @@ class KeyCounter {
         }
     }
 
-    func run() {
-        CFRunLoopRun()
-    }
 }
 
 // Main entry point
 let app = NSApplication.shared
+let delegate = KeyCounter()
+app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.activate(ignoringOtherApps: true)
-
-let counter = KeyCounter()
-counter.run()
+app.run()
