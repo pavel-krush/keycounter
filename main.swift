@@ -216,8 +216,20 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastFlags: CGEventFlags = []
 
     // Persistent storage configuration
-    private let dataFile = "keycounter_data.json"
-    private let dataFileTmp = "keycounter_data.json.tmp"
+    // Computed properties for proper file paths
+    private var dataDirectory: URL {
+        let fileManager = FileManager.default
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("KeyCounter")
+    }
+
+    private var dataFile: String {
+        return dataDirectory.appendingPathComponent("keycounter_data.json").path
+    }
+
+    private var dataFileTmp: String {
+        return dataDirectory.appendingPathComponent("keycounter_data.json.tmp").path
+    }
 
     // Key code to character mapping for common keys
     private let keyCodeMap: [UInt16: String] = [
@@ -246,6 +258,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        migrateOldDataIfNeeded()
         loadCounters()
         setupWindow()
         setupEventTap()
@@ -301,6 +314,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         print("    macOS Keyboard Event Counter")
         print("========================================")
         print("Started monitoring at: \(startTime)")
+        print("Data directory: \(dataDirectory.path)")
         print("Press Ctrl+C to stop and show statistics")
         print("========================================\n")
     }
@@ -480,10 +494,11 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func saveStatistics(sortedKeys: [(key: UInt16, value: Int)], duration: TimeInterval) {
+        ensureDataDirectoryExists()
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let timestamp = dateFormatter.string(from: startTime)
-        let filename = "keycounter_stats_\(timestamp).txt"
+        let filename = dataDirectory.appendingPathComponent("keycounter_stats_\(timestamp).txt").path
 
         var output = """
         ========================================
@@ -535,7 +550,37 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Persistent Storage
 
+    private func ensureDataDirectoryExists() {
+        let fileManager = FileManager.default
+        if !fileManager.fileExists(atPath: dataDirectory.path) {
+            do {
+                try fileManager.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+                print("✓ Created data directory at \(dataDirectory.path)")
+            } catch {
+                print("⚠️  Failed to create data directory: \(error)")
+            }
+        }
+    }
+
+    private func migrateOldDataIfNeeded() {
+        let fileManager = FileManager.default
+        let currentDir = fileManager.currentDirectoryPath
+        let oldDataPath = (currentDir as NSString).appendingPathComponent("keycounter_data.json")
+
+        // Check if old data file exists and new location doesn't
+        if fileManager.fileExists(atPath: oldDataPath) && !fileManager.fileExists(atPath: dataFile) {
+            ensureDataDirectoryExists()
+            do {
+                try fileManager.copyItem(atPath: oldDataPath, toPath: dataFile)
+                print("✓ Migrated existing data from \(oldDataPath) to \(dataFile)")
+            } catch {
+                print("⚠️  Failed to migrate old data: \(error)")
+            }
+        }
+    }
+
     private func atomicSaveCounters() {
+        ensureDataDirectoryExists()
         // Convert keyCounts to string-keyed dictionary for JSON serialization
         let countsForJson = Dictionary(uniqueKeysWithValues: keyCounts.map { (String($0.key), $0.value) })
 

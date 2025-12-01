@@ -2,7 +2,15 @@
   "permissions": {
     "allow": [
       "Bash(chmod:*)",
-      "Bash(./build.sh:*)"
+      "Bash(./build.sh:*)",
+      "Bash(python3:*)",
+      "Bash(pip3 install:*)",
+      "Bash(convert:*)",
+      "Bash(./generate_icon.sh)",
+      "Bash(sips:*)",
+      "Read(//Users/neon/Library/**)",
+      "Bash(cat:*)",
+      "Bash(timeout:*)"
     ],
     "deny": [],
     "ask": []
