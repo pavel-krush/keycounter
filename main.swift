@@ -35,6 +35,19 @@ class KeyboardView: NSView {
         let baseY: CGFloat = 10
         let step = keySize + keySpacing
 
+        // Function key row at top
+        keyRects.append(KeyRect(keyCode: 53, x: baseX, y: baseY + step * 5,
+                               width: keySize, height: keySize * 0.7, label: "Esc"))
+        let functionKeys: [(UInt16, String)] = [
+            (122, "F1"), (120, "F2"), (99, "F3"), (118, "F4"), (96, "F5"), (97, "F6"),
+            (98, "F7"), (100, "F8"), (101, "F9"), (109, "F10"), (103, "F11"), (111, "F12")
+        ]
+        for (index, key) in functionKeys.enumerated() {
+            let xPos = baseX + step * (CGFloat(index) + 1.5)
+            keyRects.append(KeyRect(keyCode: key.0, x: xPos, y: baseY + step * 5,
+                                   width: keySize * 0.9, height: keySize * 0.7, label: key.1))
+        }
+
         // Number row
         let numberRow: [(UInt16, String)] = [
             (50, "`"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (22, "6"), (23, "5"),
@@ -86,14 +99,22 @@ class KeyboardView: NSView {
         }
 
         // Bottom row (modifiers and space)
-        keyRects.append(KeyRect(keyCode: 59, x: baseX, y: baseY,
-                               width: keySize * 1.3, height: keySize, label: "Ctrl"))
-        keyRects.append(KeyRect(keyCode: 58, x: baseX + keySize * 1.3 + keySpacing, y: baseY,
-                               width: keySize * 1.3, height: keySize, label: "Opt"))
-        keyRects.append(KeyRect(keyCode: 55, x: baseX + keySize * 2.6 + keySpacing * 2, y: baseY,
-                               width: keySize * 1.3, height: keySize, label: "Cmd"))
-        keyRects.append(KeyRect(keyCode: 49, x: baseX + keySize * 3.9 + keySpacing * 3, y: baseY,
-                               width: keySize * 6, height: keySize, label: "Space"))
+        keyRects.append(KeyRect(keyCode: 63, x: baseX, y: baseY,
+                               width: keySize, height: keySize, label: "Fn"))
+        keyRects.append(KeyRect(keyCode: 59, x: baseX + step, y: baseY,
+                               width: keySize, height: keySize, label: "Ctrl"))
+        keyRects.append(KeyRect(keyCode: 58, x: baseX + step * 2, y: baseY,
+                               width: keySize, height: keySize, label: "Opt"))
+        keyRects.append(KeyRect(keyCode: 55, x: baseX + step * 3, y: baseY,
+                               width: keySize * 1.2, height: keySize, label: "Cmd"))
+        keyRects.append(KeyRect(keyCode: 49, x: baseX + step * 4 + keySize * 0.2, y: baseY,
+                               width: keySize * 4, height: keySize, label: "Space"))
+        keyRects.append(KeyRect(keyCode: 54, x: baseX + step * 8 + keySize * 0.2, y: baseY,
+                               width: keySize * 1.2, height: keySize, label: "Cmd"))
+        keyRects.append(KeyRect(keyCode: 61, x: baseX + step * 9 + keySize * 0.4, y: baseY,
+                               width: keySize, height: keySize, label: "Opt"))
+        keyRects.append(KeyRect(keyCode: 62, x: baseX + step * 10 + keySize * 0.4, y: baseY,
+                               width: keySize, height: keySize, label: "Ctrl"))
 
         // Arrow keys (smaller cluster on the right)
         let arrowBaseX = baseX + keySize * 12 + keySpacing * 12
@@ -230,7 +251,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setupWindow() {
         let windowWidth: CGFloat = 800
-        let windowHeight: CGFloat = 350
+        let windowHeight: CGFloat = 400
 
         window = NSWindow(
             contentRect: NSRect(x: 100, y: 100, width: windowWidth, height: windowHeight),
@@ -337,18 +358,23 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let newFlags = currentFlags.rawValue & ~lastFlags.rawValue
 
                 if newFlags != 0 {
-                    if currentFlags.contains(.maskControl) && !lastFlags.contains(.maskControl) {
-                        // Left or Right Control pressed
-                        keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 59 ? 59 : 62
+                    let actualKeyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+
+                    // Check for Fn key (special case)
+                    if currentFlags.contains(.maskSecondaryFn) && !lastFlags.contains(.maskSecondaryFn) {
+                        keyCode = 63
+                    } else if currentFlags.contains(.maskControl) && !lastFlags.contains(.maskControl) {
+                        // Control pressed - check actual keycode
+                        keyCode = actualKeyCode
                     } else if currentFlags.contains(.maskShift) && !lastFlags.contains(.maskShift) {
-                        // Left or Right Shift pressed
-                        keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 56 ? 56 : 60
+                        // Shift pressed - check actual keycode
+                        keyCode = actualKeyCode
                     } else if currentFlags.contains(.maskAlternate) && !lastFlags.contains(.maskAlternate) {
-                        // Left or Right Option pressed
-                        keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 58 ? 58 : 61
+                        // Option pressed - check actual keycode
+                        keyCode = actualKeyCode
                     } else if currentFlags.contains(.maskCommand) && !lastFlags.contains(.maskCommand) {
-                        // Left or Right Command pressed
-                        keyCode = event.getIntegerValueField(.keyboardEventKeycode) == 55 ? 55 : 54
+                        // Command pressed - check actual keycode
+                        keyCode = actualKeyCode
                     }
                 }
             }
