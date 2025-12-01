@@ -212,7 +212,12 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var keyboardView: KeyboardView?
     private var updateTimer: Timer?
+    private var saveTimer: Timer?
     private var lastFlags: CGEventFlags = []
+
+    // Persistent storage configuration
+    private let dataFile = "keycounter_data.json"
+    private let dataFileTmp = "keycounter_data.json.tmp"
 
     // Key code to character mapping for common keys
     private let keyCodeMap: [UInt16: String] = [
@@ -241,11 +246,12 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        startTime = Date()
+        loadCounters()
         setupWindow()
         setupEventTap()
         setupSignalHandlers()
         setupUpdateTimer()
+        setupSaveTimer()
         displayInitialMessage()
     }
 
@@ -279,6 +285,14 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.keyboardView?.updateCounts(self.keyCounts)
+        }
+    }
+
+    private func setupSaveTimer() {
+        // Auto-save every 60 seconds
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.atomicSaveCounters()
         }
     }
 
@@ -399,6 +413,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
         sigintSource.setEventHandler { [weak self] in
             print("\n\n🛑 Stopping...")
+            self?.atomicSaveCounters()
             self?.cleanup()
             self?.displayStatistics()
             NSApplication.shared.terminate(nil)
@@ -413,6 +428,9 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateTimer?.invalidate()
         updateTimer = nil
 
+        saveTimer?.invalidate()
+        saveTimer = nil
+
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
@@ -423,6 +441,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // NSWindowDelegate method
     func windowWillClose(_ notification: Notification) {
         print("\n\n🛑 Window closed, stopping...")
+        atomicSaveCounters()
         cleanup()
         displayStatistics()
         NSApplication.shared.terminate(nil)
@@ -511,6 +530,78 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return String(format: "%dm %ds", minutes, seconds)
         } else {
             return String(format: "%ds", seconds)
+        }
+    }
+
+    // MARK: - Persistent Storage
+
+    private func atomicSaveCounters() {
+        // Convert keyCounts to string-keyed dictionary for JSON serialization
+        let countsForJson = Dictionary(uniqueKeysWithValues: keyCounts.map { (String($0.key), $0.value) })
+
+        let data: [String: Any] = [
+            "totalKeys": totalKeys,
+            "startTime": startTime.timeIntervalSince1970,
+            "keyCounts": countsForJson
+        ]
+
+        do {
+            let jsonData = try JSONSerialization.data(withJSONObject: data, options: .prettyPrinted)
+
+            // Write to temporary file first
+            try jsonData.write(to: URL(fileURLWithPath: dataFileTmp), options: .atomic)
+
+            // Atomic rename
+            let fileManager = FileManager.default
+            if fileManager.fileExists(atPath: dataFile) {
+                try fileManager.removeItem(atPath: dataFile)
+            }
+            try fileManager.moveItem(atPath: dataFileTmp, toPath: dataFile)
+
+            print("✓ Counters saved to \(dataFile)")
+        } catch {
+            print("⚠️  Failed to save counters: \(error)")
+        }
+    }
+
+    private func loadCounters() {
+        let fileManager = FileManager.default
+
+        guard fileManager.fileExists(atPath: dataFile) else {
+            print("No existing data file found, starting fresh")
+            return
+        }
+
+        do {
+            let jsonData = try Data(contentsOf: URL(fileURLWithPath: dataFile))
+            guard let data = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                print("⚠️  Invalid data format in \(dataFile)")
+                return
+            }
+
+            // Load totalKeys
+            if let total = data["totalKeys"] as? Int {
+                totalKeys = total
+            }
+
+            // Load startTime
+            if let timestamp = data["startTime"] as? TimeInterval {
+                startTime = Date(timeIntervalSince1970: timestamp)
+            }
+
+            // Load keyCounts (convert string keys back to UInt16)
+            if let countsDict = data["keyCounts"] as? [String: Int] {
+                keyCounts = Dictionary(uniqueKeysWithValues:
+                    countsDict.compactMap { key, value in
+                        guard let keyCode = UInt16(key) else { return nil }
+                        return (keyCode, value)
+                    }
+                )
+            }
+
+            print("✓ Loaded \(totalKeys) total keys and \(keyCounts.count) unique key counts from \(dataFile)")
+        } catch {
+            print("⚠️  Failed to load counters: \(error)")
         }
     }
 
