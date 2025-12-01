@@ -4,62 +4,110 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-KeyCounter is a macOS system utility that monitors keyboard events globally using CGEvent tap API. It's a single-file Swift application that runs as a CLI tool and tracks keystroke frequency in real-time.
+KeyCounter is a macOS application that monitors keyboard events globally using CGEvent tap API. It's a single-file Swift application built as a proper macOS app bundle, featuring:
+- Real-time visual keyboard heatmap display
+- Global keystroke tracking with persistent storage
+- Automatic data saving and statistics export
+
+This is **not** a typical Xcode project - it's compiled directly with `swiftc` from a single Swift source file (`main.swift`).
 
 ## Build & Development Commands
 
 **Build the application:**
 ```bash
 ./build.sh
-# or manually:
-swiftc -o keycounter main.swift -framework Cocoa -framework ApplicationServices
 ```
+
+This creates a `KeyCounter.app` bundle with:
+- Compiled binary in `Contents/MacOS/`
+- App icon (`AppIcon.icns`) in `Contents/Resources/`
+- Info.plist metadata
+
+**Generate/regenerate the app icon:**
+```bash
+./generate_icon.sh
+```
+
+Creates a retro keyboard-key styled icon using ImageMagick.
 
 **Run the application:**
 ```bash
-./keycounter
+open KeyCounter.app
+# or directly:
+./KeyCounter.app/Contents/MacOS/keycounter
 ```
-
-**Note:** This is not a typical Xcode project - it's compiled directly with `swiftc` from a single Swift source file.
 
 ## Architecture
 
-### Core Components
+### Application Structure
 
-The application is structured as a single `KeyCounter` class in `main.swift` with these key responsibilities:
+The app uses macOS NSApplication architecture with two main classes:
 
-1. **Event Tap Setup** (`setupEventTap()`, lines 47-88)
-   - Checks for Accessibility permissions using `AXIsProcessTrusted()`
-   - Creates a `CGEvent.tapCreate()` at session level to intercept keyDown events
-   - Uses Unmanaged pointers to pass the KeyCounter instance to the C callback
-   - The event tap is passive - it monitors but doesn't modify events
+1. **KeyboardView** (NSView subclass, lines 15-204)
+   - Custom view that renders a visual keyboard layout
+   - Implements heatmap visualization (white → red gradient based on key press frequency)
+   - Layout defined by `KeyRect` structs with precise positioning for standard QWERTY layout
+   - Updates in real-time via `updateCounts()` method
 
-2. **Event Handling** (`handleKeyEvent()`, lines 90-101)
-   - Extracts keycode from CGEvent using `.keyboardEventKeycode` field
-   - Maintains a dictionary of keycodes to counts
-   - Provides live feedback every 100 keystrokes
+2. **KeyCounter** (NSApplicationDelegate, lines 206+)
+   - Main application controller implementing NSApplicationDelegate and NSWindowDelegate
+   - Manages all core functionality including event tap, persistence, and window management
 
-3. **Key Mapping** (`keyCodeMap`, lines 11-30)
-   - Static mapping from macOS keycodes (UInt16) to human-readable strings
-   - Covers alphanumeric, function keys, modifiers, keypad, and arrow keys
-   - Unknown keys fall back to "Unknown (keycode)" format
+### Core Subsystems
 
-4. **Signal Handling** (`setupSignalHandlers()`, lines 103-109)
-   - Intercepts SIGINT (Ctrl+C) to gracefully display statistics before exit
-   - Uses a static `shared` reference to access instance from signal handler
+**Window Management** (`setupWindow()`)
+- Creates 800x400 window with KeyboardView
+- Window is closable but closing it terminates the app (via `windowWillClose()`)
 
-5. **Statistics & Export** (`displayStatistics()`, `saveStatistics()`, lines 111-180)
-   - Calculates duration, frequency, and percentages
-   - Displays top 30 keys to terminal
-   - Exports complete statistics to timestamped file: `keycounter_stats_YYYY-MM-DD_HH-MM-SS.txt`
+**Event Tap System** (`setupEventTap()`)
+- Checks for Accessibility permissions using `AXIsProcessTrusted()`
+- Creates `CGEvent.tapCreate()` at session level for all keyDown and flagsChanged events
+- Uses Unmanaged pointers to pass KeyCounter instance to C callback
+- Events are monitored passively (not modified)
+
+**Key Event Handling** (`handleKeyEvent()`)
+- Processes both regular keys and modifier key state changes
+- Maintains dictionary mapping UInt16 keycodes to counts
+- Provides console feedback every 100 keystrokes
+
+**Persistent Storage** (`atomicSaveCounters()`, `loadCounters()`)
+- **Critical**: Uses `~/Library/Application Support/KeyCounter/` for all data files
+- Auto-saves every 30 seconds via Timer
+- Atomic write pattern: write to `.tmp` → rename to avoid corruption
+- Stores: `totalKeys`, `startTime`, and `keyCounts` dictionary as JSON
+- Migration function (`migrateOldDataIfNeeded()`) handles old working-directory data
+
+**Statistics Export** (`saveStatistics()`)
+- Triggered on app termination (Ctrl+C or window close)
+- Saves timestamped report: `keycounter_stats_YYYY-MM-DD_HH-MM-SS.txt`
+- Location: `~/Library/Application Support/KeyCounter/`
+
+**Timer Management**
+- `setupUpdateTimer()`: Updates keyboard heatmap view every 0.5 seconds
+- `setupSaveTimer()`: Auto-saves counter state every 30 seconds
+
+**Signal Handling** (`setupSignalHandlers()`)
+- Intercepts SIGINT (Ctrl+C) for graceful shutdown
+- Uses DispatchSource.makeSignalSource for signal handling
 
 ### macOS-Specific Considerations
 
-- **Accessibility Permissions:** The app will fail without them. On first run without permissions, it prompts the system dialog and exits.
-- **RunLoop Dependency:** The app uses `CFRunLoopRun()` to keep the event tap active - this is blocking and runs until terminated.
-- **Memory Management:** Uses Swift's `Unmanaged` to bridge between Swift object instances and C callbacks without ARC interference.
+- **App Bundle Structure**: The app runs as a proper `.app` bundle, meaning file I/O must use Application Support directory, not relative paths
+- **Accessibility Permissions**: Required for CGEvent tap. App prompts on first run if missing
+- **Icon Asset**: `AppIcon.icns` must be in `Contents/Resources/` and referenced in Info.plist
+- **Run Loop**: Uses `NSApplication.shared.run()` instead of `CFRunLoopRun()`
+- **Memory Management**: Uses Swift's `Unmanaged` to bridge between Swift objects and C callbacks without ARC interference
 
-## Output Files
+## Key Files
 
-When stopped (Ctrl+C), the application generates:
-- `keycounter_stats_YYYY-MM-DD_HH-MM-SS.txt` - Complete frequency breakdown with timestamps and percentages
+- **main.swift**: All application code (single file, ~620 lines)
+- **Info.plist**: Bundle metadata including icon reference (`CFBundleIconFile`)
+- **build.sh**: Creates app bundle structure and copies resources
+- **generate_icon.sh**: Creates `AppIcon.icns` using ImageMagick
+- **AppIcon.icns**: Application icon (182KB, includes all required sizes)
+
+## Data Files (Runtime)
+
+All files are stored in `~/Library/Application Support/KeyCounter/`:
+- `keycounter_data.json`: Persistent counter state (auto-saved every 30s)
+- `keycounter_stats_YYYY-MM-DD_HH-MM-SS.txt`: Timestamped statistics exports
