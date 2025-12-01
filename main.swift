@@ -1,12 +1,196 @@
 import Cocoa
 import Foundation
 
+// Structure to define a key's visual representation
+struct KeyRect {
+    let keyCode: UInt16
+    let x: CGFloat
+    let y: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let label: String
+}
+
+// Custom view to draw the keyboard heatmap
+class KeyboardView: NSView {
+    var keyCounts: [UInt16: Int] = [:]
+    var maxCount: Int = 1
+
+    private let keySize: CGFloat = 45
+    private let keySpacing: CGFloat = 5
+    private var keyRects: [KeyRect] = []
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupKeyLayout()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupKeyLayout()
+    }
+
+    private func setupKeyLayout() {
+        let baseX: CGFloat = 10
+        let baseY: CGFloat = 10
+        let step = keySize + keySpacing
+
+        // Number row
+        let numberRow: [(UInt16, String)] = [
+            (50, "`"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (22, "6"), (23, "5"),
+            (26, "7"), (28, "8"), (25, "9"), (29, "0"), (27, "-"), (24, "=")
+        ]
+        for (index, key) in numberRow.enumerated() {
+            keyRects.append(KeyRect(keyCode: key.0, x: baseX + CGFloat(index) * step, y: baseY + step * 4,
+                                   width: keySize, height: keySize, label: key.1))
+        }
+        keyRects.append(KeyRect(keyCode: 51, x: baseX + CGFloat(numberRow.count) * step, y: baseY + step * 4,
+                               width: keySize * 1.5, height: keySize, label: "Del"))
+
+        // Top letter row (QWERTY)
+        let topRow: [(UInt16, String)] = [
+            (12, "Q"), (13, "W"), (14, "E"), (15, "R"), (17, "T"), (16, "Y"),
+            (32, "U"), (34, "I"), (31, "O"), (35, "P"), (33, "["), (30, "]"), (42, "\\")
+        ]
+        keyRects.append(KeyRect(keyCode: 48, x: baseX, y: baseY + step * 3,
+                               width: keySize * 1.5, height: keySize, label: "Tab"))
+        for (index, key) in topRow.enumerated() {
+            keyRects.append(KeyRect(keyCode: key.0, x: baseX + keySize * 1.5 + keySpacing + CGFloat(index) * step,
+                                   y: baseY + step * 3, width: keySize, height: keySize, label: key.1))
+        }
+
+        // Middle letter row (ASDFGH)
+        let middleRow: [(UInt16, String)] = [
+            (0, "A"), (1, "S"), (2, "D"), (3, "F"), (4, "H"), (5, "G"),
+            (38, "J"), (40, "K"), (37, "L"), (41, ";"), (39, "'")
+        ]
+        keyRects.append(KeyRect(keyCode: 57, x: baseX, y: baseY + step * 2,
+                               width: keySize * 1.8, height: keySize, label: "Caps"))
+        for (index, key) in middleRow.enumerated() {
+            keyRects.append(KeyRect(keyCode: key.0, x: baseX + keySize * 1.8 + keySpacing + CGFloat(index) * step,
+                                   y: baseY + step * 2, width: keySize, height: keySize, label: key.1))
+        }
+        keyRects.append(KeyRect(keyCode: 36, x: baseX + keySize * 1.8 + keySpacing + CGFloat(middleRow.count) * step,
+                               y: baseY + step * 2, width: keySize * 2.2, height: keySize, label: "Return"))
+
+        // Bottom letter row (ZXCVBN)
+        let bottomRow: [(UInt16, String)] = [
+            (6, "Z"), (7, "X"), (8, "C"), (9, "V"), (11, "B"), (45, "N"),
+            (46, "M"), (43, ","), (47, "."), (44, "/")
+        ]
+        keyRects.append(KeyRect(keyCode: 56, x: baseX, y: baseY + step,
+                               width: keySize * 2.3, height: keySize, label: "Shift"))
+        for (index, key) in bottomRow.enumerated() {
+            keyRects.append(KeyRect(keyCode: key.0, x: baseX + keySize * 2.3 + keySpacing + CGFloat(index) * step,
+                                   y: baseY + step, width: keySize, height: keySize, label: key.1))
+        }
+
+        // Bottom row (modifiers and space)
+        keyRects.append(KeyRect(keyCode: 59, x: baseX, y: baseY,
+                               width: keySize * 1.3, height: keySize, label: "Ctrl"))
+        keyRects.append(KeyRect(keyCode: 58, x: baseX + keySize * 1.3 + keySpacing, y: baseY,
+                               width: keySize * 1.3, height: keySize, label: "Opt"))
+        keyRects.append(KeyRect(keyCode: 55, x: baseX + keySize * 2.6 + keySpacing * 2, y: baseY,
+                               width: keySize * 1.3, height: keySize, label: "Cmd"))
+        keyRects.append(KeyRect(keyCode: 49, x: baseX + keySize * 3.9 + keySpacing * 3, y: baseY,
+                               width: keySize * 6, height: keySize, label: "Space"))
+
+        // Arrow keys (smaller cluster on the right)
+        let arrowBaseX = baseX + keySize * 12 + keySpacing * 12
+        keyRects.append(KeyRect(keyCode: 126, x: arrowBaseX + step, y: baseY + step,
+                               width: keySize * 0.8, height: keySize * 0.8, label: "↑"))
+        keyRects.append(KeyRect(keyCode: 123, x: arrowBaseX, y: baseY,
+                               width: keySize * 0.8, height: keySize * 0.8, label: "←"))
+        keyRects.append(KeyRect(keyCode: 125, x: arrowBaseX + step, y: baseY,
+                               width: keySize * 0.8, height: keySize * 0.8, label: "↓"))
+        keyRects.append(KeyRect(keyCode: 124, x: arrowBaseX + step * 2, y: baseY,
+                               width: keySize * 0.8, height: keySize * 0.8, label: "→"))
+    }
+
+    func updateCounts(_ counts: [UInt16: Int]) {
+        self.keyCounts = counts
+        self.maxCount = max(counts.values.max() ?? 1, 1)
+        self.needsDisplay = true
+    }
+
+    private func colorForCount(_ count: Int) -> NSColor {
+        if count == 0 {
+            return NSColor.white
+        }
+
+        // Calculate intensity from white (0) to red (maxCount)
+        let ratio = min(Double(count) / Double(maxCount), 1.0)
+
+        // Gradient from white (1.0, 1.0, 1.0) to red (1.0, 0.0, 0.0)
+        let red: CGFloat = 1.0
+        let green: CGFloat = CGFloat(1.0 - ratio)
+        let blue: CGFloat = CGFloat(1.0 - ratio)
+
+        return NSColor(red: red, green: green, blue: blue, alpha: 1.0)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        // Background
+        NSColor.darkGray.setFill()
+        dirtyRect.fill()
+
+        // Draw each key
+        for keyRect in keyRects {
+            let rect = NSRect(x: keyRect.x, y: keyRect.y, width: keyRect.width, height: keyRect.height)
+
+            // Fill with heatmap color
+            let count = keyCounts[keyRect.keyCode] ?? 0
+            let fillColor = colorForCount(count)
+            fillColor.setFill()
+
+            let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
+            path.fill()
+
+            // Draw border
+            NSColor.black.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+
+            // Draw label
+            let paragraphStyle = NSMutableParagraphStyle()
+            paragraphStyle.alignment = .center
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.black,
+                .paragraphStyle: paragraphStyle
+            ]
+
+            let labelRect = NSRect(x: keyRect.x, y: keyRect.y + keyRect.height / 2 - 8,
+                                 width: keyRect.width, height: 20)
+            keyRect.label.draw(in: labelRect, withAttributes: attrs)
+
+            // Draw count if > 0
+            if count > 0 {
+                let countAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 8),
+                    .foregroundColor: NSColor.black.withAlphaComponent(0.7),
+                    .paragraphStyle: paragraphStyle
+                ]
+                let countRect = NSRect(x: keyRect.x, y: keyRect.y + 5,
+                                     width: keyRect.width, height: 15)
+                "\(count)".draw(in: countRect, withAttributes: countAttrs)
+            }
+        }
+    }
+}
+
 class KeyCounter {
     private var keyCounts: [UInt16: Int] = [:]
     private var totalKeys: Int = 0
     private let startTime = Date()
     private var eventTap: CFMachPort?
     private var signalSource: DispatchSourceSignal?
+    private var window: NSWindow?
+    private var keyboardView: KeyboardView?
+    private var updateTimer: Timer?
 
     // Key code to character mapping for common keys
     private let keyCodeMap: [UInt16: String] = [
@@ -31,9 +215,40 @@ class KeyCounter {
     ]
 
     init() {
+        setupWindow()
         setupEventTap()
         setupSignalHandlers()
+        setupUpdateTimer()
         displayInitialMessage()
+    }
+
+    private func setupWindow() {
+        let windowWidth: CGFloat = 800
+        let windowHeight: CGFloat = 350
+
+        window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: windowWidth, height: windowHeight),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+
+        window?.title = "KeyCounter Heatmap"
+        window?.backgroundColor = NSColor.darkGray
+
+        keyboardView = KeyboardView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
+        window?.contentView = keyboardView
+
+        window?.makeKeyAndOrderFront(nil)
+        window?.center()
+    }
+
+    private func setupUpdateTimer() {
+        // Update the view every 100ms for smooth real-time updates
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.keyboardView?.updateCounts(self.keyCounts)
+        }
     }
 
     private func displayInitialMessage() {
@@ -120,6 +335,9 @@ class KeyCounter {
     }
 
     private func cleanup() {
+        updateTimer?.invalidate()
+        updateTimer = nil
+
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
@@ -219,5 +437,9 @@ class KeyCounter {
 }
 
 // Main entry point
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+app.activate(ignoringOtherApps: true)
+
 let counter = KeyCounter()
 counter.run()
