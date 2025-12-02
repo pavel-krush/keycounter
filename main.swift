@@ -264,6 +264,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMenuBar()
         loadCounters()
         setupWindow()
         setupEventTap()
@@ -271,6 +272,28 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupUpdateTimer()
         setupSaveTimer()
         displayInitialMessage()
+    }
+
+    private func setupMenuBar() {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenuItem.submenu = appMenu
+
+        appMenu.addItem(NSMenuItem(title: "Quit KeyCounter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        // File menu
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        fileMenuItem.submenu = fileMenu
+
+        fileMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+
+        NSApplication.shared.mainMenu = mainMenu
     }
 
     private func setupWindow() {
@@ -320,7 +343,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         print("========================================")
         print("Started monitoring at: \(startTime)")
         print("Data directory: \(dataDirectory.path)")
-        print("Press Ctrl+C to stop and show statistics")
+        print("Press Cmd+W to hide window (Ctrl+C to quit)")
         print("========================================\n")
     }
 
@@ -456,12 +479,20 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    // NSWindowDelegate method
-    func windowWillClose(_ notification: Notification) {
-        print("\n\n🛑 Window closed, stopping...")
+    // NSWindowDelegate method - handle Cmd+W to hide instead of close
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // Hide the window instead of closing it
+        window?.orderOut(nil)
         atomicSaveCounters()
-        cleanup()
-        NSApplication.shared.terminate(nil)
+        return false
+    }
+
+    // Add method to show the window when clicking dock icon
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            window?.makeKeyAndOrderFront(nil)
+        }
+        return true
     }
 
     // MARK: - Persistent Storage
