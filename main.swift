@@ -174,29 +174,35 @@ class KeyboardView: NSView {
             path.lineWidth = 1
             path.stroke()
 
-            // Draw label
+            // Center label and count vertically as a group
             let paragraphStyle = NSMutableParagraphStyle()
             paragraphStyle.alignment = .center
 
+            let labelHeight: CGFloat = 18
+            let countHeight: CGFloat = 12
+            let totalHeight = labelHeight + countHeight
+            let centerOffset = (keyRect.height - totalHeight) / 2
+
+            // Draw label (centered, upper part)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 11),
                 .foregroundColor: NSColor.black,
                 .paragraphStyle: paragraphStyle
             ]
 
-            let labelRect = NSRect(x: keyRect.x, y: keyRect.y + keyRect.height / 2 - 8,
-                                 width: keyRect.width, height: 20)
+            let labelRect = NSRect(x: keyRect.x, y: keyRect.y + centerOffset + countHeight,
+                                 width: keyRect.width, height: labelHeight)
             keyRect.label.draw(in: labelRect, withAttributes: attrs)
 
-            // Draw count if > 0
+            // Draw count if > 0 (centered, lower part)
             if count > 0 {
                 let countAttrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 8),
                     .foregroundColor: NSColor.black.withAlphaComponent(0.7),
                     .paragraphStyle: paragraphStyle
                 ]
-                let countRect = NSRect(x: keyRect.x, y: keyRect.y + 5,
-                                     width: keyRect.width, height: 15)
+                let countRect = NSRect(x: keyRect.x, y: keyRect.y + centerOffset,
+                                     width: keyRect.width, height: countHeight)
                 "\(count)".draw(in: countRect, withAttributes: countAttrs)
             }
         }
@@ -258,7 +264,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        migrateOldDataIfNeeded()
         loadCounters()
         setupWindow()
         setupEventTap()
@@ -429,7 +434,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             print("\n\n🛑 Stopping...")
             self?.atomicSaveCounters()
             self?.cleanup()
-            self?.displayStatistics()
             NSApplication.shared.terminate(nil)
         }
         sigintSource.resume()
@@ -457,95 +461,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         print("\n\n🛑 Window closed, stopping...")
         atomicSaveCounters()
         cleanup()
-        displayStatistics()
         NSApplication.shared.terminate(nil)
-    }
-
-    func displayStatistics() {
-        let duration = Date().timeIntervalSince(startTime)
-
-        print("\n========================================")
-        print("       KEYBOARD STATISTICS")
-        print("========================================")
-        print("Duration: \(formatDuration(duration))")
-        print("Total keys pressed: \(totalKeys)")
-        print("Average: \(String(format: "%.2f", Double(totalKeys) / duration)) keys/second")
-        print("Unique keys: \(keyCounts.count)")
-        print("========================================\n")
-
-        // Sort by frequency
-        let sortedKeys = keyCounts.sorted { $0.value > $1.value }
-
-        print("KEY FREQUENCY (Top 30):")
-        print("----------------------------------------")
-        print(String(format: "%-20@ %8@ %8@", "Key" as NSString, "Count" as NSString, "Percent" as NSString))
-        print("----------------------------------------")
-
-        for (keyCode, count) in sortedKeys.prefix(30) {
-            let keyName = keyCodeMap[keyCode] ?? "Unknown (\(keyCode))"
-            let percentage = (Double(count) / Double(totalKeys)) * 100
-            print(String(format: "%-20@ %8d %7.2f%%", keyName as NSString, count, percentage))
-        }
-
-        print("----------------------------------------")
-
-        // Save to file
-        saveStatistics(sortedKeys: sortedKeys, duration: duration)
-    }
-
-    private func saveStatistics(sortedKeys: [(key: UInt16, value: Int)], duration: TimeInterval) {
-        ensureDataDirectoryExists()
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let timestamp = dateFormatter.string(from: startTime)
-        let filename = dataDirectory.appendingPathComponent("keycounter_stats_\(timestamp).txt").path
-
-        var output = """
-        ========================================
-               KEYBOARD STATISTICS
-        ========================================
-        Started: \(startTime)
-        Duration: \(formatDuration(duration))
-        Total keys pressed: \(totalKeys)
-        Average: \(String(format: "%.2f", Double(totalKeys) / duration)) keys/second
-        Unique keys: \(keyCounts.count)
-        ========================================
-
-        COMPLETE KEY FREQUENCY:
-        ----------------------------------------
-
-        """
-
-        output += String(format: "%-20@ %8@ %8@\n", "Key" as NSString, "Count" as NSString, "Percent" as NSString)
-        output += "----------------------------------------\n"
-
-        for (keyCode, count) in sortedKeys {
-            let keyName = keyCodeMap[keyCode] ?? "Unknown (\(keyCode))"
-            let percentage = (Double(count) / Double(totalKeys)) * 100
-            let line = String(format: "%-20@ %8d %7.2f%%\n", keyName as NSString, count, percentage)
-            output += line
-        }
-
-        do {
-            try output.write(toFile: filename, atomically: true, encoding: .utf8)
-            print("\n✓ Statistics saved to: \(filename)")
-        } catch {
-            print("\n⚠️  Failed to save statistics: \(error)")
-        }
-    }
-
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = (Int(duration) % 3600) / 60
-        let seconds = Int(duration) % 60
-
-        if hours > 0 {
-            return String(format: "%dh %dm %ds", hours, minutes, seconds)
-        } else if minutes > 0 {
-            return String(format: "%dm %ds", minutes, seconds)
-        } else {
-            return String(format: "%ds", seconds)
-        }
     }
 
     // MARK: - Persistent Storage
@@ -558,23 +474,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 print("✓ Created data directory at \(dataDirectory.path)")
             } catch {
                 print("⚠️  Failed to create data directory: \(error)")
-            }
-        }
-    }
-
-    private func migrateOldDataIfNeeded() {
-        let fileManager = FileManager.default
-        let currentDir = fileManager.currentDirectoryPath
-        let oldDataPath = (currentDir as NSString).appendingPathComponent("keycounter_data.json")
-
-        // Check if old data file exists and new location doesn't
-        if fileManager.fileExists(atPath: oldDataPath) && !fileManager.fileExists(atPath: dataFile) {
-            ensureDataDirectoryExists()
-            do {
-                try fileManager.copyItem(atPath: oldDataPath, toPath: dataFile)
-                print("✓ Migrated existing data from \(oldDataPath) to \(dataFile)")
-            } catch {
-                print("⚠️  Failed to migrate old data: \(error)")
             }
         }
     }
