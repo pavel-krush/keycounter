@@ -43,6 +43,16 @@ if [ $? -eq 0 ]; then
         echo "⚠ Warning: AppIcon.icns not found. Run ./generate_icon.sh first."
     fi
 
+    # Code sign the application (ad-hoc signing)
+    echo "Code signing application..."
+    codesign --force --deep --sign - "$APP_NAME"
+
+    if [ $? -eq 0 ]; then
+        echo "✓ Code signing successful!"
+    else
+        echo "⚠ Warning: Code signing failed. Accessibility permissions may not persist."
+    fi
+
     echo ""
     echo "✓ Build successful!"
     echo ""
