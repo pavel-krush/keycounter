@@ -126,6 +126,76 @@ class KeyboardView: NSView {
                                width: keySize * 0.8, height: keySize * 0.8, label: "↓"))
         keyRects.append(KeyRect(keyCode: 124, x: arrowBaseX + step * 2, y: baseY,
                                width: keySize * 0.8, height: keySize * 0.8, label: "→"))
+
+        // Special function keys (Print Screen, Scroll Lock, Pause/Break) above navigation cluster
+        let specialBaseX = arrowBaseX + step * 4
+        keyRects.append(KeyRect(keyCode: 105, x: specialBaseX, y: baseY + step * 5,
+                               width: keySize * 0.9, height: keySize * 0.7, label: "PrtSc"))
+        keyRects.append(KeyRect(keyCode: 107, x: specialBaseX + step, y: baseY + step * 5,
+                               width: keySize * 0.9, height: keySize * 0.7, label: "ScrLk"))
+        keyRects.append(KeyRect(keyCode: 113, x: specialBaseX + step * 2, y: baseY + step * 5,
+                               width: keySize * 0.9, height: keySize * 0.7, label: "Pause"))
+
+        // Navigation cluster (above arrow keys)
+        let navBaseX = arrowBaseX + step * 4
+        let navBaseY = baseY + step * 2
+        // Top row: Insert, Home, Page Up
+        keyRects.append(KeyRect(keyCode: 114, x: navBaseX, y: navBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "Ins"))
+        keyRects.append(KeyRect(keyCode: 115, x: navBaseX + step, y: navBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "Home"))
+        keyRects.append(KeyRect(keyCode: 116, x: navBaseX + step * 2, y: navBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "PgUp"))
+        // Bottom row: Forward Delete, End, Page Down
+        keyRects.append(KeyRect(keyCode: 117, x: navBaseX, y: navBaseY,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "Del"))
+        keyRects.append(KeyRect(keyCode: 119, x: navBaseX + step, y: navBaseY,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "End"))
+        keyRects.append(KeyRect(keyCode: 121, x: navBaseX + step * 2, y: navBaseY,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "PgDn"))
+
+        // Numpad (to the right of navigation cluster)
+        let numpadBaseX = navBaseX + step * 4
+        let numpadBaseY = baseY
+        // Top row: Num Lock, /, *, -
+        keyRects.append(KeyRect(keyCode: 71, x: numpadBaseX, y: numpadBaseY + step * 4,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "Num"))
+        keyRects.append(KeyRect(keyCode: 75, x: numpadBaseX + step, y: numpadBaseY + step * 4,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "/"))
+        keyRects.append(KeyRect(keyCode: 67, x: numpadBaseX + step * 2, y: numpadBaseY + step * 4,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "*"))
+        keyRects.append(KeyRect(keyCode: 78, x: numpadBaseX + step * 3, y: numpadBaseY + step * 4,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "-"))
+        // Second row: 7, 8, 9, + (tall, bottom aligns with 6, top aligns with 9)
+        keyRects.append(KeyRect(keyCode: 89, x: numpadBaseX, y: numpadBaseY + step * 3,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "7"))
+        keyRects.append(KeyRect(keyCode: 91, x: numpadBaseX + step, y: numpadBaseY + step * 3,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "8"))
+        keyRects.append(KeyRect(keyCode: 92, x: numpadBaseX + step * 2, y: numpadBaseY + step * 3,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "9"))
+        keyRects.append(KeyRect(keyCode: 69, x: numpadBaseX + step * 3, y: numpadBaseY + step * 2,
+                               width: keySize * 0.9, height: step + keySize * 0.9, label: "+"))
+        // Third row: 4, 5, 6
+        keyRects.append(KeyRect(keyCode: 86, x: numpadBaseX, y: numpadBaseY + step * 2,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "4"))
+        keyRects.append(KeyRect(keyCode: 87, x: numpadBaseX + step, y: numpadBaseY + step * 2,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "5"))
+        keyRects.append(KeyRect(keyCode: 88, x: numpadBaseX + step * 2, y: numpadBaseY + step * 2,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "6"))
+        // Fourth row: 1, 2, 3, Enter (tall, bottom aligns with ., top aligns with 3)
+        keyRects.append(KeyRect(keyCode: 83, x: numpadBaseX, y: numpadBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "1"))
+        keyRects.append(KeyRect(keyCode: 84, x: numpadBaseX + step, y: numpadBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "2"))
+        keyRects.append(KeyRect(keyCode: 85, x: numpadBaseX + step * 2, y: numpadBaseY + step,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "3"))
+        keyRects.append(KeyRect(keyCode: 76, x: numpadBaseX + step * 3, y: numpadBaseY,
+                               width: keySize * 0.9, height: step + keySize * 0.9, label: "Ent"))
+        // Bottom row: 0 (wide), .
+        keyRects.append(KeyRect(keyCode: 82, x: numpadBaseX, y: numpadBaseY,
+                               width: keySize * 0.9 * 2 + keySpacing, height: keySize * 0.9, label: "0"))
+        keyRects.append(KeyRect(keyCode: 65, x: numpadBaseX + step * 2, y: numpadBaseY,
+                               width: keySize * 0.9, height: keySize * 0.9, label: "."))
     }
 
     func updateCounts(_ counts: [UInt16: Int]) {
@@ -297,7 +367,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func setupWindow() {
-        let windowWidth: CGFloat = 800
+        let windowWidth: CGFloat = 1220
         let windowHeight: CGFloat = 400
 
         window = NSWindow(
