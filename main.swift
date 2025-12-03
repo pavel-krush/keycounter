@@ -11,6 +11,26 @@ struct KeyRect {
     let label: String
 }
 
+// Structure to hold daily statistics
+struct DailyData: Codable {
+    var totalKeys: Int
+    var keyCounts: [String: Int] // String keys for JSON serialization
+
+    init(totalKeys: Int = 0, keyCounts: [UInt16: Int] = [:]) {
+        self.totalKeys = totalKeys
+        self.keyCounts = Dictionary(uniqueKeysWithValues: keyCounts.map { (String($0.key), $0.value) })
+    }
+
+    func getKeyCounts() -> [UInt16: Int] {
+        return Dictionary(uniqueKeysWithValues:
+            keyCounts.compactMap { key, value in
+                guard let keyCode = UInt16(key) else { return nil }
+                return (keyCode, value)
+            }
+        )
+    }
+}
+
 // Custom view to draw the keyboard heatmap
 class KeyboardView: NSView {
     var keyCounts: [UInt16: Int] = [:]
@@ -280,9 +300,10 @@ class KeyboardView: NSView {
 }
 
 class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var keyCounts: [UInt16: Int] = [:]
-    private var totalKeys: Int = 0
-    private var startTime = Date()
+    private var keyCounts: [UInt16: Int] = [:] // Today's counts
+    private var totalKeys: Int = 0 // Today's total
+    private var currentDay: String = ""
+    private var dailyStats: [String: DailyData] = [:] // Last 30 days of statistics
     private var eventTap: CFMachPort?
     private var signalSource: DispatchSourceSignal?
     private var window: NSWindow?
@@ -331,6 +352,62 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     override init() {
         super.init()
+        currentDay = getCurrentDateString()
+    }
+
+    // MARK: - Daily Statistics Management
+
+    private func getCurrentDateString() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = TimeZone.current
+        return formatter.string(from: Date())
+    }
+
+    private func checkAndHandleDayBoundary() {
+        let today = getCurrentDateString()
+
+        if today != currentDay {
+            print("📅 Day boundary detected! Archiving \(currentDay) and starting \(today)")
+
+            // Archive yesterday's data
+            archiveCurrentDay()
+
+            // Start fresh for new day
+            currentDay = today
+            keyCounts = [:]
+            totalKeys = 0
+
+            // Clean up old data
+            cleanupOldData()
+        }
+    }
+
+    private func archiveCurrentDay() {
+        if !currentDay.isEmpty && (totalKeys > 0 || !keyCounts.isEmpty) {
+            dailyStats[currentDay] = DailyData(totalKeys: totalKeys, keyCounts: keyCounts)
+            print("✓ Archived \(totalKeys) keys for \(currentDay)")
+        }
+    }
+
+    private func cleanupOldData() {
+        let calendar = Calendar.current
+        let cutoffDate = calendar.date(byAdding: .day, value: -30, to: Date())!
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        let cutoffString = formatter.string(from: cutoffDate)
+
+        var removedCount = 0
+        for (dateString, _) in dailyStats {
+            if dateString < cutoffString {
+                dailyStats.removeValue(forKey: dateString)
+                removedCount += 1
+            }
+        }
+
+        if removedCount > 0 {
+            print("🗑️  Cleaned up \(removedCount) day(s) older than 30 days")
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -411,7 +488,9 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         print("========================================")
         print("    macOS Keyboard Event Counter")
         print("========================================")
-        print("Started monitoring at: \(startTime)")
+        print("Current day: \(currentDay)")
+        print("Today's keys: \(totalKeys)")
+        print("Days in history: \(dailyStats.count)")
         print("Data directory: \(dataDirectory.path)")
         print("Press Cmd+W to hide window (Ctrl+C to quit)")
         print("========================================\n")
@@ -526,6 +605,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         sigintSource.setEventHandler { [weak self] in
             print("\n\n🛑 Stopping...")
             self?.atomicSaveCounters()
+            self?.saveStatistics()
             self?.cleanup()
             NSApplication.shared.terminate(nil)
         }
@@ -547,6 +627,13 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             CFMachPortInvalidate(tap)
             eventTap = nil
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        print("\n🛑 Application terminating...")
+        atomicSaveCounters()
+        saveStatistics()
+        cleanup()
     }
 
     // NSWindowDelegate method - handle Cmd+W to hide instead of close
@@ -581,13 +668,24 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func atomicSaveCounters() {
         ensureDataDirectoryExists()
-        // Convert keyCounts to string-keyed dictionary for JSON serialization
-        let countsForJson = Dictionary(uniqueKeysWithValues: keyCounts.map { (String($0.key), $0.value) })
 
+        // Check for day boundary before saving
+        checkAndHandleDayBoundary()
+
+        // Update today's data in dailyStats
+        if totalKeys > 0 || !keyCounts.isEmpty {
+            dailyStats[currentDay] = DailyData(totalKeys: totalKeys, keyCounts: keyCounts)
+        }
+
+        // Prepare data for JSON serialization
         let data: [String: Any] = [
-            "totalKeys": totalKeys,
-            "startTime": startTime.timeIntervalSince1970,
-            "keyCounts": countsForJson
+            "currentDay": currentDay,
+            "dailyStats": dailyStats.mapValues { dailyData -> [String: Any] in
+                return [
+                    "totalKeys": dailyData.totalKeys,
+                    "keyCounts": dailyData.keyCounts
+                ]
+            }
         ]
 
         do {
@@ -603,7 +701,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             try fileManager.moveItem(atPath: dataFileTmp, toPath: dataFile)
 
-            print("✓ Counters saved to \(dataFile)")
+            print("✓ Saved daily stats for \(dailyStats.count) days to \(dataFile)")
         } catch {
             print("⚠️  Failed to save counters: \(error)")
         }
@@ -614,6 +712,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         guard fileManager.fileExists(atPath: dataFile) else {
             print("No existing data file found, starting fresh")
+            cleanupOldData() // Still clean up in case of manual edits
             return
         }
 
@@ -624,29 +723,135 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return
             }
 
-            // Load totalKeys
-            if let total = data["totalKeys"] as? Int {
-                totalKeys = total
+            // Load daily stats format
+            guard let loadedCurrentDay = data["currentDay"] as? String,
+                  let dailyStatsDict = data["dailyStats"] as? [String: [String: Any]] else {
+                print("⚠️  Invalid data format in \(dataFile)")
+                return
             }
 
-            // Load startTime
-            if let timestamp = data["startTime"] as? TimeInterval {
-                startTime = Date(timeIntervalSince1970: timestamp)
+            currentDay = loadedCurrentDay
+
+            // Load all daily statistics
+            for (dateString, dayData) in dailyStatsDict {
+                if let total = dayData["totalKeys"] as? Int,
+                   let counts = dayData["keyCounts"] as? [String: Int] {
+                    var dailyData = DailyData()
+                    dailyData.totalKeys = total
+                    dailyData.keyCounts = counts
+                    dailyStats[dateString] = dailyData
+                }
             }
 
-            // Load keyCounts (convert string keys back to UInt16)
-            if let countsDict = data["keyCounts"] as? [String: Int] {
-                keyCounts = Dictionary(uniqueKeysWithValues:
-                    countsDict.compactMap { key, value in
-                        guard let keyCode = UInt16(key) else { return nil }
-                        return (keyCode, value)
-                    }
-                )
+            // Load today's data if it exists
+            if let todayData = dailyStats[currentDay] {
+                keyCounts = todayData.getKeyCounts()
+                totalKeys = todayData.totalKeys
+            } else {
+                // Start fresh for today
+                keyCounts = [:]
+                totalKeys = 0
             }
 
-            print("✓ Loaded \(totalKeys) total keys and \(keyCounts.count) unique key counts from \(dataFile)")
+            print("✓ Loaded daily statistics for \(dailyStats.count) days")
+            print("  Today (\(currentDay)): \(totalKeys) keys")
+
+            // Clean up old data after loading
+            cleanupOldData()
+
         } catch {
             print("⚠️  Failed to load counters: \(error)")
+        }
+    }
+
+    // MARK: - Statistics Export
+
+    private func saveStatistics() {
+        ensureDataDirectoryExists()
+
+        // Generate timestamped filename
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let timestamp = formatter.string(from: Date())
+        let statsFile = dataDirectory.appendingPathComponent("keycounter_stats_\(timestamp).txt").path
+
+        var report = ""
+        report += "========================================\n"
+        report += "  KeyCounter Statistics Report\n"
+        report += "========================================\n"
+        report += "Generated: \(Date())\n\n"
+
+        // Calculate overall totals
+        var overallTotal = 0
+        var overallKeyCounts: [UInt16: Int] = [:]
+
+        // Sort dates for chronological display
+        let sortedDates = dailyStats.keys.sorted()
+
+        report += "DAILY BREAKDOWN (Last 30 Days)\n"
+        report += "========================================\n\n"
+
+        if sortedDates.isEmpty {
+            report += "No statistics recorded yet.\n\n"
+        } else {
+            for dateString in sortedDates {
+                guard let dayData = dailyStats[dateString] else { continue }
+
+                overallTotal += dayData.totalKeys
+
+                // Merge key counts
+                for (keyString, count) in dayData.keyCounts {
+                    if let keyCode = UInt16(keyString) {
+                        overallKeyCounts[keyCode, default: 0] += count
+                    }
+                }
+
+                report += "Date: \(dateString)\n"
+                report += "Total Keys: \(dayData.totalKeys)\n"
+
+                // Top 10 keys for this day
+                let dayCounts = dayData.getKeyCounts()
+                let sortedKeys = dayCounts.sorted { $0.value > $1.value }.prefix(10)
+
+                if !sortedKeys.isEmpty {
+                    report += "Top 10 Keys:\n"
+                    for (rank, (keyCode, count)) in sortedKeys.enumerated() {
+                        let keyName = keyCodeMap[keyCode] ?? "Key \(keyCode)"
+                        report += "  \(rank + 1). \(keyName): \(count)\n"
+                    }
+                }
+
+                report += "\n"
+            }
+        }
+
+        report += "========================================\n"
+        report += "OVERALL STATISTICS (All Days)\n"
+        report += "========================================\n\n"
+        report += "Total Days: \(sortedDates.count)\n"
+        report += "Total Keys Pressed: \(overallTotal)\n"
+        report += "Average Keys Per Day: \(sortedDates.isEmpty ? 0 : overallTotal / sortedDates.count)\n\n"
+
+        // Overall top 20 keys
+        let overallSortedKeys = overallKeyCounts.sorted { $0.value > $1.value }.prefix(20)
+
+        if !overallSortedKeys.isEmpty {
+            report += "Top 20 Most Pressed Keys (All Time):\n"
+            for (rank, (keyCode, count)) in overallSortedKeys.enumerated() {
+                let keyName = keyCodeMap[keyCode] ?? "Key \(keyCode)"
+                let percentage = overallTotal > 0 ? Double(count) / Double(overallTotal) * 100.0 : 0.0
+                report += String(format: "%2d. %-20s: %7d (%5.2f%%)\n", rank + 1, keyName, count, percentage)
+            }
+        }
+
+        report += "\n========================================\n"
+
+        // Write to file
+        do {
+            try report.write(toFile: statsFile, atomically: true, encoding: .utf8)
+            print("📊 Statistics saved to \(statsFile)")
+        } catch {
+            print("⚠️  Failed to save statistics: \(error)")
         }
     }
 
