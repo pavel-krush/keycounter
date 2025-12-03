@@ -94,7 +94,7 @@ class KeyboardView: NSView {
 
         // Middle letter row (ASDFGH)
         let middleRow: [(UInt16, String)] = [
-            (0, "A"), (1, "S"), (2, "D"), (3, "F"), (4, "H"), (5, "G"),
+            (0, "A"), (1, "S"), (2, "D"), (3, "F"), (5, "G"), (4, "H"),
             (38, "J"), (40, "K"), (37, "L"), (41, ";"), (39, "'")
         ]
         keyRects.append(KeyRect(keyCode: 57, x: baseX, y: baseY + step * 2,
