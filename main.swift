@@ -305,12 +305,12 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var currentDay: String = ""
     private var dailyStats: [String: DailyData] = [:] // Last 30 days of statistics
     private var eventTap: CFMachPort?
-    private var signalSource: DispatchSourceSignal?
     private var window: NSWindow?
     private var keyboardView: KeyboardView?
     private var updateTimer: Timer?
     private var saveTimer: Timer?
     private var lastFlags: CGEventFlags = []
+    private var isShuttingDown = false
 
     // Persistent storage configuration
     // Computed properties for proper file paths
@@ -598,42 +598,30 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func setupSignalHandlers() {
-        // Block the SIGINT signal so it can be handled by DispatchSource
-        signal(SIGINT, SIG_IGN)
-
-        let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-        sigintSource.setEventHandler { [weak self] in
-            print("\n\n🛑 Stopping...")
-            self?.atomicSaveCounters()
-            self?.saveStatistics()
-            self?.cleanup()
-            NSApplication.shared.terminate(nil)
-        }
-        sigintSource.resume()
-
-        // Keep a reference to prevent deallocation
-        self.signalSource = sigintSource
-    }
-
-    private func cleanup() {
-        updateTimer?.invalidate()
-        updateTimer = nil
-
-        saveTimer?.invalidate()
-        saveTimer = nil
-
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
+        // Use traditional signal handling instead of DispatchSource
+        signal(SIGINT) { _ in
+            // Minimal signal handler - just exit
+            // Swift cleanup and app termination will be handled by applicationWillTerminate
+            exit(0)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard !isShuttingDown else { return }
+        isShuttingDown = true
+
         print("\n🛑 Application terminating...")
         atomicSaveCounters()
         saveStatistics()
-        cleanup()
+
+        // Cleanup timers
+        updateTimer?.invalidate()
+        saveTimer?.invalidate()
+
+        // Disable event tap
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
     }
 
     // NSWindowDelegate method - handle Cmd+W to hide instead of close
