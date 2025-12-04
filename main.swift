@@ -229,13 +229,30 @@ class KeyboardView: NSView {
             return NSColor.white
         }
 
-        // Calculate intensity from white (0) to red (maxCount)
+        // Calculate intensity using viridis colormap
         let ratio = min(Double(count) / Double(maxCount), 1.0)
 
-        // Gradient from white (1.0, 1.0, 1.0) to red (1.0, 0.0, 0.0)
-        let red: CGFloat = 1.0
-        let green: CGFloat = CGFloat(1.0 - ratio)
-        let blue: CGFloat = CGFloat(1.0 - ratio)
+        // Viridis colormap key points (RGB values normalized to 0-1)
+        let viridisColors: [(r: CGFloat, g: CGFloat, b: CGFloat)] = [
+            (68.0/255.0, 1.0/255.0, 84.0/255.0),      // 0.00 - dark purple
+            (59.0/255.0, 82.0/255.0, 139.0/255.0),    // 0.25 - blue
+            (33.0/255.0, 145.0/255.0, 140.0/255.0),   // 0.50 - teal
+            (94.0/255.0, 201.0/255.0, 98.0/255.0),    // 0.75 - light green
+            (253.0/255.0, 231.0/255.0, 37.0/255.0)    // 1.00 - bright yellow
+        ]
+
+        // Find the two colors to interpolate between
+        let scaledRatio = ratio * CGFloat(viridisColors.count - 1)
+        let index = Int(floor(scaledRatio))
+        let t = scaledRatio - CGFloat(index)
+
+        let color1 = viridisColors[min(index, viridisColors.count - 1)]
+        let color2 = viridisColors[min(index + 1, viridisColors.count - 1)]
+
+        // Linear interpolation between the two colors
+        let red = color1.r + (color2.r - color1.r) * t
+        let green = color1.g + (color2.g - color1.g) * t
+        let blue = color1.b + (color2.b - color1.b) * t
 
         return NSColor(red: red, green: green, blue: blue, alpha: 1.0)
     }
