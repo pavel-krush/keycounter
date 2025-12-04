@@ -229,8 +229,8 @@ class KeyboardView: NSView {
             return NSColor.white
         }
 
-        // Calculate intensity using viridis colormap
-        let ratio = min(Double(count) / Double(maxCount), 1.0)
+        // Calculate intensity using logarithmic scale for better visual distribution
+        let ratio = min(log(Double(count) + 1) / log(Double(maxCount) + 1), 1.0)
 
         // Viridis colormap key points (RGB values normalized to 0-1)
         let viridisColors: [(r: CGFloat, g: CGFloat, b: CGFloat)] = [
