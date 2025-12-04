@@ -35,6 +35,7 @@ struct DailyData: Codable {
 class KeyboardView: NSView {
     var keyCounts: [UInt16: Int] = [:]
     var maxCount: Int = 1
+    var percentileMax: Int = 1  // 95th percentile for color scaling
 
     private let keySize: CGFloat = 45
     private let keySpacing: CGFloat = 5
@@ -221,6 +222,16 @@ class KeyboardView: NSView {
     func updateCounts(_ counts: [UInt16: Int]) {
         self.keyCounts = counts
         self.maxCount = max(counts.values.max() ?? 1, 1)
+
+        // Calculate 95th percentile for color scaling (percentile clamping)
+        let nonZeroCounts = counts.values.filter { $0 > 0 }.sorted()
+        if !nonZeroCounts.isEmpty {
+            let percentileIndex = Int(Double(nonZeroCounts.count) * 0.95)
+            self.percentileMax = max(nonZeroCounts[min(percentileIndex, nonZeroCounts.count - 1)], 1)
+        } else {
+            self.percentileMax = 1
+        }
+
         self.needsDisplay = true
     }
 
@@ -229,8 +240,12 @@ class KeyboardView: NSView {
             return NSColor.white
         }
 
+        // Percentile clamping: use 95th percentile as max to prevent outliers from washing out colors
+        // Any count above the percentile gets clamped to maximum color intensity
+        let clampedCount = min(count, percentileMax)
+
         // Calculate intensity using logarithmic scale for better visual distribution
-        let ratio = min(log(Double(count) + 1) / log(Double(maxCount) + 1), 1.0)
+        let ratio = min(log(Double(clampedCount) + 1) / log(Double(percentileMax) + 1), 1.0)
 
         // Viridis colormap key points (RGB values normalized to 0-1)
         let viridisColors: [(r: CGFloat, g: CGFloat, b: CGFloat)] = [
