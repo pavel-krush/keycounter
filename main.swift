@@ -412,6 +412,9 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
             // Clean up old data
             cleanupOldData()
+
+            // Update window title to show new day
+            updateWindowTitle()
         }
     }
 
@@ -486,7 +489,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer: false
         )
 
-        window?.title = "KeyCounter Heatmap"
         window?.backgroundColor = NSColor.darkGray
         window?.delegate = self
         window?.isReleasedWhenClosed = false
@@ -498,6 +500,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
 
         NSApp.activate(ignoringOtherApps: true)
+
+        updateWindowTitle()
     }
 
     private func setupUpdateTimer() {
@@ -505,7 +509,12 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             self.keyboardView?.updateCounts(self.keyCounts)
+            self.updateWindowTitle()
         }
+    }
+
+    private func updateWindowTitle() {
+        window?.title = "KeyCounter - \(currentDay) - \(totalKeys) keys today"
     }
 
     private func setupSaveTimer() {
@@ -668,6 +677,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             window?.makeKeyAndOrderFront(nil)
+            updateWindowTitle()
         }
         return true
     }
