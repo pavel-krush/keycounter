@@ -343,6 +343,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var saveTimer: Timer?
     private var lastFlags: CGEventFlags = []
     private var isShuttingDown = false
+    private var showAllTime: Bool = false // Toggle between today and all-time stats
+    private var toggleButton: NSButton?
 
     // Persistent storage configuration
     // Computed properties for proper file paths
@@ -480,7 +482,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setupWindow() {
         let windowWidth: CGFloat = 1220
-        let windowHeight: CGFloat = 400
+        let windowHeight: CGFloat = 430 // Increased to accommodate button
 
         window = NSWindow(
             contentRect: NSRect(x: 100, y: 100, width: windowWidth, height: windowHeight),
@@ -493,8 +495,22 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window?.delegate = self
         window?.isReleasedWhenClosed = false
 
-        keyboardView = KeyboardView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
-        window?.contentView = keyboardView
+        // Create container view
+        let containerView = NSView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
+
+        // Create keyboard view
+        keyboardView = KeyboardView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: 400))
+        containerView.addSubview(keyboardView!)
+
+        // Create toggle button
+        toggleButton = NSButton(frame: NSRect(x: windowWidth - 130, y: 405, width: 120, height: 25))
+        toggleButton?.title = "Show All Time"
+        toggleButton?.bezelStyle = .rounded
+        toggleButton?.target = self
+        toggleButton?.action = #selector(toggleDisplayMode(_:))
+        containerView.addSubview(toggleButton!)
+
+        window?.contentView = containerView
 
         window?.center()
         window?.makeKeyAndOrderFront(nil)
@@ -508,13 +524,65 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Update the view every 100ms for smooth real-time updates
         updateTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
-            self.keyboardView?.updateCounts(self.keyCounts)
+
+            if !self.showAllTime {
+                // Showing today only - update with today's counts
+                self.keyboardView?.updateCounts(self.keyCounts)
+            } else {
+                // Showing all-time - recalculate and update with aggregated counts
+                let (allTimeCounts, _) = self.calculateAllTimeStats()
+                self.keyboardView?.updateCounts(allTimeCounts)
+            }
+
             self.updateWindowTitle()
         }
     }
 
     private func updateWindowTitle() {
-        window?.title = "KeyCounter - \(currentDay) - \(totalKeys) keys today"
+        if showAllTime {
+            let (_, allTimeTotal) = calculateAllTimeStats()
+            window?.title = "KeyCounter - All Time - \(allTimeTotal) keys total"
+        } else {
+            window?.title = "KeyCounter - \(currentDay) - \(totalKeys) keys today"
+        }
+    }
+
+    private func calculateAllTimeStats() -> ([UInt16: Int], Int) {
+        var allTimeCounts: [UInt16: Int] = [:]
+        var allTimeTotal = 0
+
+        // Aggregate all historical data
+        for (_, dayData) in dailyStats {
+            allTimeTotal += dayData.totalKeys
+            for (keyString, count) in dayData.keyCounts {
+                if let keyCode = UInt16(keyString) {
+                    allTimeCounts[keyCode, default: 0] += count
+                }
+            }
+        }
+
+        // Add today's data
+        allTimeTotal += totalKeys
+        for (keyCode, count) in keyCounts {
+            allTimeCounts[keyCode, default: 0] += count
+        }
+
+        return (allTimeCounts, allTimeTotal)
+    }
+
+    @objc private func toggleDisplayMode(_ sender: NSButton) {
+        showAllTime.toggle()
+
+        if showAllTime {
+            sender.title = "Show Today"
+            let (allTimeCounts, _) = calculateAllTimeStats()
+            keyboardView?.updateCounts(allTimeCounts)
+        } else {
+            sender.title = "Show All Time"
+            keyboardView?.updateCounts(keyCounts)
+        }
+
+        updateWindowTitle()
     }
 
     private func setupSaveTimer() {
