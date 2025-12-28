@@ -345,6 +345,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var isShuttingDown = false
     private var showAllTime: Bool = false // Toggle between today and all-time stats
     private var toggleButton: NSButton?
+    private var pressedKeys: Set<UInt16> = [] // Track currently pressed keys to avoid counting repeats
 
     // Persistent storage configuration
     // Computed properties for proper file paths
@@ -621,8 +622,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             exit(1)
         }
 
-        // Create event tap for both keyDown and flagsChanged events
-        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+        // Create event tap for keyDown, keyUp, and flagsChanged events
+        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -651,13 +652,21 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func handleKeyEvent(event: CGEvent, type: CGEventType) {
         if type == .keyDown {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            keyCounts[keyCode, default: 0] += 1
-            totalKeys += 1
 
-            // Print live feedback every 100 keys
-            if totalKeys % 100 == 0 {
-                print("Keys pressed: \(totalKeys)")
+            // Only count if this key is not already pressed (avoid counting key repeat)
+            if !pressedKeys.contains(keyCode) {
+                pressedKeys.insert(keyCode)
+                keyCounts[keyCode, default: 0] += 1
+                totalKeys += 1
+
+                // Print live feedback every 100 keys
+                if totalKeys % 100 == 0 {
+                    print("Keys pressed: \(totalKeys)")
+                }
             }
+        } else if type == .keyUp {
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            pressedKeys.remove(keyCode)
         } else if type == .flagsChanged {
             // Handle modifier key presses
             let currentFlags = event.flags
@@ -694,13 +703,40 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
 
             if let keyCode = keyCode {
-                keyCounts[keyCode, default: 0] += 1
-                totalKeys += 1
+                // Only count if this modifier key is not already pressed
+                if !pressedKeys.contains(keyCode) {
+                    pressedKeys.insert(keyCode)
+                    keyCounts[keyCode, default: 0] += 1
+                    totalKeys += 1
 
-                if totalKeys % 100 == 0 {
-                    print("Keys pressed: \(totalKeys)")
+                    if totalKeys % 100 == 0 {
+                        print("Keys pressed: \(totalKeys)")
+                    }
                 }
             }
+
+            // Handle modifier key releases
+            // Check which modifiers were released
+            if !currentFlags.contains(.maskControl) && lastFlags.contains(.maskControl) {
+                pressedKeys.remove(59) // Left Control
+                pressedKeys.remove(62) // Right Control
+            }
+            if !currentFlags.contains(.maskShift) && lastFlags.contains(.maskShift) {
+                pressedKeys.remove(56) // Left Shift
+                pressedKeys.remove(60) // Right Shift
+            }
+            if !currentFlags.contains(.maskAlternate) && lastFlags.contains(.maskAlternate) {
+                pressedKeys.remove(58) // Left Option
+                pressedKeys.remove(61) // Right Option
+            }
+            if !currentFlags.contains(.maskCommand) && lastFlags.contains(.maskCommand) {
+                pressedKeys.remove(55) // Left Cmd
+                pressedKeys.remove(54) // Right Cmd
+            }
+            if !currentFlags.contains(.maskSecondaryFn) && lastFlags.contains(.maskSecondaryFn) {
+                pressedKeys.remove(63) // Fn
+            }
+            // Note: Caps Lock doesn't need release tracking as it's a toggle
 
             lastFlags = currentFlags
         }
