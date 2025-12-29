@@ -341,6 +341,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var keyboardView: KeyboardView?
     private var updateTimer: Timer?
     private var saveTimer: Timer?
+    private var tapMonitorTimer: Timer?
     private var lastFlags: CGEventFlags = []
     private var isShuttingDown = false
     private var showAllTime: Bool = false // Toggle between today and all-time stats
@@ -453,6 +454,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         loadCounters()
         setupWindow()
         setupEventTap()
+        setupTapMonitor()
         setupSignalHandlers()
         setupUpdateTimer()
         setupSaveTimer()
@@ -649,6 +651,67 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         print("✓ Event tap created successfully")
     }
 
+    private func setupTapMonitor() {
+        // Check event tap status every 2 seconds
+        tapMonitorTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.checkAndRestoreEventTap()
+        }
+    }
+
+    private func checkAndRestoreEventTap() {
+        guard let tap = eventTap else { return }
+
+        // Check if tap is still enabled
+        if !CGEvent.tapIsEnabled(tap: tap) {
+            print("⚠️  Event tap disabled! Attempting to restore...")
+
+            // Try to re-enable the tap
+            CGEvent.tapEnable(tap: tap, enable: true)
+
+            // Verify it's enabled now
+            if CGEvent.tapIsEnabled(tap: tap) {
+                print("✓ Event tap successfully re-enabled")
+            } else {
+                print("❌ Failed to re-enable tap, recreating...")
+                recreateEventTap()
+            }
+        }
+    }
+
+    private func recreateEventTap() {
+        // Disable and cleanup old tap
+        if let oldTap = eventTap {
+            CGEvent.tapEnable(tap: oldTap, enable: false)
+            // Note: CFMachPort doesn't need explicit cleanup in Swift
+        }
+
+        // Create new event tap
+        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(eventMask),
+            callback: { (proxy, type, event, refcon) -> Unmanaged<CGEvent>? in
+                let keyCounter = Unmanaged<KeyCounter>.fromOpaque(refcon!).takeUnretainedValue()
+                keyCounter.handleKeyEvent(event: event, type: type)
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            print("❌ Failed to recreate event tap!")
+            return
+        }
+
+        eventTap = tap
+        let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+
+        print("✓ Event tap recreated successfully")
+    }
+
     private func handleKeyEvent(event: CGEvent, type: CGEventType) {
         if type == .keyDown {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -762,6 +825,7 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Cleanup timers
         updateTimer?.invalidate()
         saveTimer?.invalidate()
+        tapMonitorTimer?.invalidate()
 
         // Disable event tap
         if let tap = eventTap {
