@@ -404,8 +404,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let today = getCurrentDateString()
 
         if today != currentDay {
-            print("📅 Day boundary detected! Archiving \(currentDay) and starting \(today)")
-
             // Archive yesterday's data
             archiveCurrentDay()
 
@@ -425,7 +423,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func archiveCurrentDay() {
         if !currentDay.isEmpty && (totalKeys > 0 || !keyCounts.isEmpty) {
             dailyStats[currentDay] = DailyData(totalKeys: totalKeys, keyCounts: keyCounts)
-            print("✓ Archived \(totalKeys) keys for \(currentDay)")
         }
     }
 
@@ -436,16 +433,10 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         formatter.dateFormat = "yyyy-MM-dd"
         let cutoffString = formatter.string(from: cutoffDate)
 
-        var removedCount = 0
         for (dateString, _) in dailyStats {
             if dateString < cutoffString {
                 dailyStats.removeValue(forKey: dateString)
-                removedCount += 1
             }
-        }
-
-        if removedCount > 0 {
-            print("🗑️  Cleaned up \(removedCount) day(s) older than 30 days")
         }
     }
 
@@ -597,30 +588,15 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func displayInitialMessage() {
-        print("========================================")
-        print("    macOS Keyboard Event Counter")
-        print("========================================")
-        print("Current day: \(currentDay)")
-        print("Today's keys: \(totalKeys)")
-        print("Days in history: \(dailyStats.count)")
-        print("Data directory: \(dataDirectory.path)")
-        print("Press Cmd+W to hide window (Ctrl+C to quit)")
-        print("========================================\n")
+        // Silent startup - no console output
     }
 
     private func setupEventTap() {
         // Check for accessibility permissions
         let trusted = AXIsProcessTrusted()
         if !trusted {
-            print("⚠️  WARNING: Accessibility permissions not granted!")
-            print("Please enable Accessibility permissions for this app:")
-            print("System Settings > Privacy & Security > Accessibility")
-            print("\nAttempting to prompt for permissions...")
-
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             AXIsProcessTrustedWithOptions(options)
-
-            print("\nPlease grant permission and restart the application.")
             exit(1)
         }
 
@@ -639,7 +615,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            print("❌ Failed to create event tap!")
             exit(1)
         }
 
@@ -647,8 +622,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-
-        print("✓ Event tap created successfully")
     }
 
     private func setupTapMonitor() {
@@ -663,16 +636,11 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Check if tap is still enabled
         if !CGEvent.tapIsEnabled(tap: tap) {
-            print("⚠️  Event tap disabled! Attempting to restore...")
-
             // Try to re-enable the tap
             CGEvent.tapEnable(tap: tap, enable: true)
 
             // Verify it's enabled now
-            if CGEvent.tapIsEnabled(tap: tap) {
-                print("✓ Event tap successfully re-enabled")
-            } else {
-                print("❌ Failed to re-enable tap, recreating...")
+            if !CGEvent.tapIsEnabled(tap: tap) {
                 recreateEventTap()
             }
         }
@@ -700,7 +668,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            print("❌ Failed to recreate event tap!")
             return
         }
 
@@ -708,8 +675,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-
-        print("✓ Event tap recreated successfully")
     }
 
     private func handleKeyEvent(event: CGEvent, type: CGEventType) {
@@ -721,11 +686,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 pressedKeys.insert(keyCode)
                 keyCounts[keyCode, default: 0] += 1
                 totalKeys += 1
-
-                // Print live feedback every 100 keys
-                if totalKeys % 100 == 0 {
-                    print("Keys pressed: \(totalKeys)")
-                }
             }
         } else if type == .keyUp {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -771,10 +731,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     pressedKeys.insert(keyCode)
                     keyCounts[keyCode, default: 0] += 1
                     totalKeys += 1
-
-                    if totalKeys % 100 == 0 {
-                        print("Keys pressed: \(totalKeys)")
-                    }
                 }
             }
 
@@ -818,7 +774,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !isShuttingDown else { return }
         isShuttingDown = true
 
-        print("\n🛑 Application terminating...")
         atomicSaveCounters()
         saveStatistics()
 
@@ -857,9 +812,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !fileManager.fileExists(atPath: dataDirectory.path) {
             do {
                 try fileManager.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
-                print("✓ Created data directory at \(dataDirectory.path)")
             } catch {
-                print("⚠️  Failed to create data directory: \(error)")
+                // Failed to create directory - silent
             }
         }
     }
@@ -898,10 +852,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try fileManager.removeItem(atPath: dataFile)
             }
             try fileManager.moveItem(atPath: dataFileTmp, toPath: dataFile)
-
-            print("✓ Saved daily stats for \(dailyStats.count) days to \(dataFile)")
         } catch {
-            print("⚠️  Failed to save counters: \(error)")
+            // Failed to save - silent
         }
     }
 
@@ -909,7 +861,6 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let fileManager = FileManager.default
 
         guard fileManager.fileExists(atPath: dataFile) else {
-            print("No existing data file found, starting fresh")
             cleanupOldData() // Still clean up in case of manual edits
             return
         }
@@ -917,14 +868,12 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             let jsonData = try Data(contentsOf: URL(fileURLWithPath: dataFile))
             guard let data = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
-                print("⚠️  Invalid data format in \(dataFile)")
                 return
             }
 
             // Load daily stats format
             guard let loadedCurrentDay = data["currentDay"] as? String,
                   let dailyStatsDict = data["dailyStats"] as? [String: [String: Any]] else {
-                print("⚠️  Invalid data format in \(dataFile)")
                 return
             }
 
@@ -951,14 +900,11 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 totalKeys = 0
             }
 
-            print("✓ Loaded daily statistics for \(dailyStats.count) days")
-            print("  Today (\(currentDay)): \(totalKeys) keys")
-
             // Clean up old data after loading
             cleanupOldData()
 
         } catch {
-            print("⚠️  Failed to load counters: \(error)")
+            // Failed to load - silent
         }
     }
 
@@ -1047,9 +993,8 @@ class KeyCounter: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Write to file
         do {
             try report.write(toFile: statsFile, atomically: true, encoding: .utf8)
-            print("📊 Statistics saved to \(statsFile)")
         } catch {
-            print("⚠️  Failed to save statistics: \(error)")
+            // Failed to save statistics - silent
         }
     }
 
