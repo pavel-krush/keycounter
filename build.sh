@@ -25,7 +25,9 @@ mkdir -p "$APP_RESOURCES"
 
 # Compile the Swift application
 echo "Compiling Swift code..."
-swiftc -o "$APP_MACOS/keycounter" main.swift -framework Cocoa -framework ApplicationServices
+swiftc -O -o "$APP_MACOS/keycounter" \
+    main.swift Layout.swift HeatmapView.swift EventTracker.swift Store.swift AppDelegate.swift \
+    -framework Cocoa -framework ApplicationServices
 
 if [ $? -eq 0 ]; then
     echo "✓ Compilation successful!"
@@ -43,9 +45,17 @@ if [ $? -eq 0 ]; then
         echo "⚠ Warning: AppIcon.icns not found. Run ./generate_icon.sh first."
     fi
 
-    # Code sign the application (ad-hoc signing)
-    echo "Code signing application..."
-    codesign --force --deep --sign - "$APP_NAME"
+    # Code sign the application. Prefer a persistent self-signed identity so
+    # that TCC (Accessibility permissions) survives across rebuilds. Falls
+    # back to ad-hoc, in which case each build needs to re-grant permission.
+    SIGN_IDENTITY="KeyCounter Self-Signed"
+    if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
+        echo "Code signing with identity: $SIGN_IDENTITY"
+        codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_NAME"
+    else
+        echo "Code signing (ad-hoc — run ./setup_signing.sh once for stable permissions)..."
+        codesign --force --deep --sign - "$APP_NAME"
+    fi
 
     if [ $? -eq 0 ]; then
         echo "✓ Code signing successful!"
