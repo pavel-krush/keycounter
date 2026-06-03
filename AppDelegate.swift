@@ -6,8 +6,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var window: NSWindow!
     private var keyboardView: KeyboardView!
+    private var graphView: GraphView!
     private var toggleButton: NSButton!
+    private var graphButton: NSButton!
     private var showAllTime = false
+    private var showGraph = false
 
     private var refreshTimer: Timer?
     private var saveTimer: Timer?
@@ -91,6 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         keyboardView = KeyboardView(frame: NSRect(origin: .zero, size: canvas))
         container.addSubview(keyboardView)
 
+        graphView = GraphView(frame: NSRect(origin: .zero, size: canvas))
+        graphView.isHidden = true
+        container.addSubview(graphView)
+
         toggleButton = NSButton(frame: NSRect(
             x: canvas.width - 130,
             y: canvas.height + 3,
@@ -101,6 +108,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         toggleButton.target = self
         toggleButton.action = #selector(toggleMode(_:))
         container.addSubview(toggleButton)
+
+        graphButton = NSButton(frame: NSRect(
+            x: canvas.width - 230,
+            y: canvas.height + 3,
+            width: 95, height: 25
+        ))
+        graphButton.title = "Show Graph"
+        graphButton.bezelStyle = .rounded
+        graphButton.target = self
+        graphButton.action = #selector(toggleGraph(_:))
+        container.addSubview(graphButton)
 
         window.contentView = container
         window.center()
@@ -140,9 +158,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshView()
     }
 
+    @objc private func toggleGraph(_ sender: NSButton) {
+        showGraph.toggle()
+        sender.title = showGraph ? "Show Heatmap" : "Show Graph"
+        keyboardView.isHidden = showGraph
+        graphView.isHidden = !showGraph
+        refreshView()
+    }
+
     private func refreshView() {
         let stats = showAllTime ? store.allTime : store.today
-        keyboardView.update(counts: stats.keyCounts)
+
+        if showGraph {
+            updateGraph()
+        } else {
+            keyboardView.update(counts: stats.keyCounts)
+        }
 
         if !tracker.isTrusted {
             window.title = "KeyCounter — waiting for Accessibility permission…"
@@ -152,6 +183,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.title = "KeyCounter — All Time — \(stats.totalKeys) keys"
         } else {
             window.title = "KeyCounter — \(store.todayKey) — \(stats.totalKeys) keys today"
+        }
+    }
+
+    private func updateGraph() {
+        if showAllTime {
+            let totals = store.dailyTotals()
+            // Show MM-DD only (year is implied by the 30-day retention window).
+            let bars = totals.map { GraphView.Bar(label: String($0.day.suffix(5)), value: $0.total) }
+            graphView.update(bars: bars, title: "Keys per day — last 30 days")
+        } else {
+            let hours = store.today.hourCounts
+            let bars = (0..<24).map { h in
+                GraphView.Bar(label: String(format: "%02d", h), value: hours[h] ?? 0)
+            }
+            graphView.update(bars: bars, title: "Keys per hour — today")
         }
     }
 }

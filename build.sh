@@ -26,7 +26,7 @@ mkdir -p "$APP_RESOURCES"
 # Compile the Swift application
 echo "Compiling Swift code..."
 swiftc -O -o "$APP_MACOS/keycounter" \
-    main.swift Layout.swift HeatmapView.swift EventTracker.swift Store.swift AppDelegate.swift \
+    main.swift Layout.swift HeatmapView.swift GraphView.swift EventTracker.swift Store.swift AppDelegate.swift \
     -framework Cocoa -framework ApplicationServices
 
 if [ $? -eq 0 ]; then
