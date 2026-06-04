@@ -46,6 +46,8 @@ heatmap and per-hour / per-day bar charts. Written in Swift, no Xcode project
 - **30-day retention** with automatic pruning.
 - **Background-friendly**: closing the window hides it; the tracker keeps running.
 
+![KeyCounter screenshot](screenshot.png)
+
 ## Requirements
 
 - macOS 10.14 or later
