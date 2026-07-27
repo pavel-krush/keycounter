@@ -1,80 +1,43 @@
 #!/bin/bash
+#
+# KeyCounter build script — compiles the sources straight into an .app bundle.
 
-# KeyCounter Build Script
+set -euo pipefail
+cd "$(dirname "$0")"
 
-echo "========================================="
-echo "  Building KeyCounter for macOS"
-echo "========================================="
-
-# Define app bundle structure
 APP_NAME="KeyCounter.app"
 APP_BUNDLE="$APP_NAME/Contents"
 APP_MACOS="$APP_BUNDLE/MacOS"
 APP_RESOURCES="$APP_BUNDLE/Resources"
+SIGN_IDENTITY="KeyCounter Self-Signed"
 
-# Clean previous build
-if [ -d "$APP_NAME" ]; then
-    echo "Cleaning previous build..."
-    rm -rf "$APP_NAME"
-fi
+echo "Building $APP_NAME..."
 
-# Create app bundle directories
-echo "Creating app bundle structure..."
-mkdir -p "$APP_MACOS"
-mkdir -p "$APP_RESOURCES"
+rm -rf "$APP_NAME"
+mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 
-# Compile the Swift application
-echo "Compiling Swift code..."
-swiftc -O -o "$APP_MACOS/keycounter" \
-    main.swift Layout.swift HeatmapView.swift GraphView.swift EventTracker.swift Store.swift AppDelegate.swift \
+# Whole-module compilation, so source order does not matter.
+swiftc -O -whole-module-optimization -o "$APP_MACOS/keycounter" \
+    ./*.swift \
     -framework Cocoa -framework ApplicationServices
 
-if [ $? -eq 0 ]; then
-    echo "✓ Compilation successful!"
+cp Info.plist "$APP_BUNDLE/"
 
-    # Copy Info.plist
-    echo "Copying Info.plist..."
-    cp Info.plist "$APP_BUNDLE/"
-
-    # Copy icon if it exists
-    if [ -f "AppIcon.icns" ]; then
-        echo "Copying app icon..."
-        cp AppIcon.icns "$APP_RESOURCES/"
-        echo "✓ Icon installed!"
-    else
-        echo "⚠ Warning: AppIcon.icns not found. Run ./generate_icon.sh first."
-    fi
-
-    # Code sign the application. Prefer a persistent self-signed identity so
-    # that TCC (Accessibility permissions) survives across rebuilds. Falls
-    # back to ad-hoc, in which case each build needs to re-grant permission.
-    SIGN_IDENTITY="KeyCounter Self-Signed"
-    if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
-        echo "Code signing with identity: $SIGN_IDENTITY"
-        codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_NAME"
-    else
-        echo "Code signing (ad-hoc — run ./setup_signing.sh once for stable permissions)..."
-        codesign --force --deep --sign - "$APP_NAME"
-    fi
-
-    if [ $? -eq 0 ]; then
-        echo "✓ Code signing successful!"
-    else
-        echo "⚠ Warning: Code signing failed. Accessibility permissions may not persist."
-    fi
-
-    echo ""
-    echo "✓ Build successful!"
-    echo ""
-    echo "App bundle created: $APP_NAME"
-    echo ""
-    echo "To run the application:"
-    echo "  open $APP_NAME"
-    echo "  or: ./$APP_NAME/Contents/MacOS/keycounter"
-    echo ""
-    echo "Note: You'll need to grant Accessibility permissions"
-    echo "when prompted, or manually in System Settings."
+if [ -f "AppIcon.icns" ]; then
+    cp AppIcon.icns "$APP_RESOURCES/"
 else
-    echo "❌ Build failed!"
-    exit 1
+    echo "⚠ AppIcon.icns not found — run ./generate_icon.sh first."
 fi
+
+# Prefer a persistent self-signed identity so that TCC (Accessibility
+# permission) survives rebuilds. Ad-hoc signing means re-granting every time.
+if security find-identity -v -p codesigning | grep -qF "$SIGN_IDENTITY"; then
+    echo "Signing with '$SIGN_IDENTITY'..."
+    codesign --force --sign "$SIGN_IDENTITY" "$APP_NAME" \
+        || echo "⚠ Signing failed (locked keychain?) — Accessibility permission may reset."
+else
+    echo "Signing ad-hoc — run ./setup_signing.sh once for stable permissions."
+    codesign --force --sign - "$APP_NAME" || echo "⚠ Ad-hoc signing failed."
+fi
+
+echo "✓ Built $APP_NAME — run it with: open $APP_NAME"

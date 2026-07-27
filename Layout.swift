@@ -13,10 +13,6 @@ enum KeyboardLayout {
 
     static let keys: [KeyRect] = build()
 
-    static let labels: [UInt16: String] = Dictionary(
-        uniqueKeysWithValues: keys.map { ($0.code, $0.label) }
-    )
-
     static let canvasSize: CGSize = {
         let maxX = keys.map { $0.frame.maxX }.max() ?? 0
         let maxY = keys.map { $0.frame.maxY }.max() ?? 0
@@ -27,6 +23,8 @@ enum KeyboardLayout {
         let step = unit + spacing
         let baseX = padding
         let baseY = padding
+        // Equal breathing room between the three clusters (main / nav / numpad).
+        let clusterGap = unit / 2
         var keys: [KeyRect] = []
 
         func add(_ code: UInt16, _ label: String,
@@ -60,14 +58,16 @@ enum KeyboardLayout {
             add(item.0, item.1, x: x, y: baseY + step * 5, w: 0.9, h: 0.7)
         }
 
-        // Number row
+        // Number row. Its right edge defines the width of the whole block;
+        // the wide keys below (Return, right Shift) are sized to end flush with it.
         let numRow: [(UInt16, String)] = [
-            (50, "`"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (22, "6"), (23, "5"),
+            (50, "`"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6"),
             (26, "7"), (28, "8"), (25, "9"), (29, "0"), (27, "-"), (24, "="),
         ]
         placeRow(originX: baseX, y: baseY + step * 4, numRow)
         add(51, "Del",
             x: baseX + CGFloat(numRow.count) * step, y: baseY + step * 4, w: 1.5)
+        let blockRight = baseX + CGFloat(numRow.count) * step + 1.5 * unit
 
         // QWERTY row
         add(48, "Tab", x: baseX, y: baseY + step * 3, w: 1.5)
@@ -84,9 +84,8 @@ enum KeyboardLayout {
             (38, "J"), (40, "K"), (37, "L"), (41, ";"), (39, "'"),
         ]
         placeRow(originX: baseX + 1.8 * unit + spacing, y: baseY + step * 2, aRow)
-        add(36, "Return",
-            x: baseX + 1.8 * unit + spacing + CGFloat(aRow.count) * step,
-            y: baseY + step * 2, w: 2.2)
+        let returnX = baseX + 1.8 * unit + spacing + CGFloat(aRow.count) * step
+        add(36, "Return", x: returnX, y: baseY + step * 2, width: blockRight - returnX)
 
         // ZXCV row
         add(56, "Shift", x: baseX, y: baseY + step, w: 2.3)
@@ -95,6 +94,8 @@ enum KeyboardLayout {
             (45, "N"), (46, "M"), (43, ","), (47, "."), (44, "/"),
         ]
         placeRow(originX: baseX + 2.3 * unit + spacing, y: baseY + step, zRow)
+        let rShiftX = baseX + 2.3 * unit + spacing + CGFloat(zRow.count) * step
+        add(60, "Shift", x: rShiftX, y: baseY + step, width: blockRight - rShiftX)
 
         // Bottom modifier row
         add(63, "Fn",   x: baseX,            y: baseY)
@@ -106,29 +107,29 @@ enum KeyboardLayout {
         add(61, "Opt",  x: baseX + step * 9 + unit * 0.4, y: baseY)
         add(62, "Ctrl", x: baseX + step * 10 + unit * 0.4, y: baseY)
 
-        // ---------- arrow cluster ----------
-        let arrowX = baseX + step * 12
-        add(126, "↑", x: arrowX + step,     y: baseY + step, w: 0.8, h: 0.8)
-        add(123, "←", x: arrowX,            y: baseY,        w: 0.8, h: 0.8)
-        add(125, "↓", x: arrowX + step,     y: baseY,        w: 0.8, h: 0.8)
-        add(124, "→", x: arrowX + step * 2, y: baseY,        w: 0.8, h: 0.8)
-
-        // ---------- PrtSc / nav cluster ----------
-        let navX = arrowX + step * 4
+        // ---------- PrtSc / nav / arrow cluster ----------
+        // Three columns past the main block: PrtSc row on top, Ins/Del rows
+        // below it, arrows at the bottom — the usual full-size arrangement.
+        let navX = blockRight + clusterGap
         add(105, "PrtSc", x: navX,            y: baseY + step * 5, w: 0.9, h: 0.7)
         add(107, "ScrLk", x: navX + step,     y: baseY + step * 5, w: 0.9, h: 0.7)
         add(113, "Pause", x: navX + step * 2, y: baseY + step * 5, w: 0.9, h: 0.7)
 
-        let navY = baseY + step * 2
-        add(114, "Ins",  x: navX,            y: navY + step, w: 0.9, h: 0.9)
-        add(115, "Home", x: navX + step,     y: navY + step, w: 0.9, h: 0.9)
-        add(116, "PgUp", x: navX + step * 2, y: navY + step, w: 0.9, h: 0.9)
-        add(117, "Del",  x: navX,            y: navY,        w: 0.9, h: 0.9)
-        add(119, "End",  x: navX + step,     y: navY,        w: 0.9, h: 0.9)
-        add(121, "PgDn", x: navX + step * 2, y: navY,        w: 0.9, h: 0.9)
+        add(114, "Ins",  x: navX,            y: baseY + step * 3, w: 0.9, h: 0.9)
+        add(115, "Home", x: navX + step,     y: baseY + step * 3, w: 0.9, h: 0.9)
+        add(116, "PgUp", x: navX + step * 2, y: baseY + step * 3, w: 0.9, h: 0.9)
+        add(117, "Del",  x: navX,            y: baseY + step * 2, w: 0.9, h: 0.9)
+        add(119, "End",  x: navX + step,     y: baseY + step * 2, w: 0.9, h: 0.9)
+        add(121, "PgDn", x: navX + step * 2, y: baseY + step * 2, w: 0.9, h: 0.9)
+
+        add(126, "↑", x: navX + step,     y: baseY + step, w: 0.9, h: 0.9)
+        add(123, "←", x: navX,            y: baseY,        w: 0.9, h: 0.9)
+        add(125, "↓", x: navX + step,     y: baseY,        w: 0.9, h: 0.9)
+        add(124, "→", x: navX + step * 2, y: baseY,        w: 0.9, h: 0.9)
 
         // ---------- numpad ----------
-        let padX = navX + step * 4
+        let navRight = keys.map { $0.frame.maxX }.max() ?? navX
+        let padX = navRight + clusterGap
         let padY = baseY
         let tallH = step + unit * 0.9   // 2-row tall keys (+, Enter)
         let zeroW = unit * 0.9 * 2 + spacing

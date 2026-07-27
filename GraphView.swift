@@ -15,14 +15,16 @@ final class GraphView: NSView {
         needsDisplay = true
     }
 
+    private static let padding = NSEdgeInsets(top: 30, left: 50, bottom: 40, right: 20)
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         NSColor.darkGray.setFill()
-        dirtyRect.fill()
+        bounds.fill()
 
         guard !bars.isEmpty else { return }
 
-        let padding = NSEdgeInsets(top: 30, left: 50, bottom: 40, right: 20)
+        let padding = Self.padding
         let plotRect = NSRect(
             x: bounds.minX + padding.left,
             y: bounds.minY + padding.bottom,
@@ -75,7 +77,8 @@ final class GraphView: NSView {
             path.stroke()
 
             let value = Int((maxValue * Double(t)).rounded())
-            let labelRect = NSRect(x: plot.minX - 46, y: y - 6, width: 42, height: 12)
+            let labelRect = NSRect(x: plot.minX - Self.padding.left + 4, y: y - 6,
+                                   width: Self.padding.left - 8, height: 12)
             "\(value)".draw(in: labelRect, withAttributes: labelAttrs)
         }
     }
@@ -95,6 +98,10 @@ final class GraphView: NSView {
 
         let fill = NSColor(red: 94/255, green: 201/255, blue: 98/255, alpha: 1.0)
 
+        // Draw every Nth label so they never overlap at the current width.
+        let minLabelWidth: CGFloat = 26
+        let labelStride = max(1, Int((minLabelWidth / max(slot, 1)).rounded(.up)))
+
         for (i, bar) in bars.enumerated() {
             let x = plot.minX + slot * CGFloat(i) + (slot - barWidth) / 2
             let h = maxValue > 0 ? plot.height * CGFloat(Double(bar.value) / maxValue) : 0
@@ -105,8 +112,7 @@ final class GraphView: NSView {
             let labelRect = NSRect(x: plot.minX + slot * CGFloat(i),
                                    y: plot.minY - 16,
                                    width: slot, height: 12)
-            // For dense day labels, only draw every other one to avoid overlap.
-            if bars.count <= 24 || i % max(1, bars.count / 12) == 0 {
+            if i % labelStride == 0 {
                 bar.label.draw(in: labelRect, withAttributes: labelAttrs)
             }
         }

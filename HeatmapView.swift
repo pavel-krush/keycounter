@@ -29,36 +29,44 @@ final class KeyboardView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         NSColor.darkGray.setFill()
-        dirtyRect.fill()
+        bounds.fill()
+
+        guard let context = NSGraphicsContext.current else { return }
+        context.saveGraphicsState()
+        defer { context.restoreGraphicsState() }
+        // The layout is authored at a fixed size; scale it to fit the window.
+        fitCanvasTransform().concat()
 
         let para = NSMutableParagraphStyle()
         para.alignment = .center
 
-        let labelAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.black,
-            .paragraphStyle: para,
-        ]
-        let countAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 8),
-            .foregroundColor: NSColor.black.withAlphaComponent(0.7),
-            .paragraphStyle: para,
-        ]
-
         for key in KeyboardLayout.keys {
             let path = NSBezierPath(roundedRect: key.frame, xRadius: 3, yRadius: 3)
             let count = counts[key.code] ?? 0
+            let fill = color(for: count)
 
-            color(for: count).setFill()
+            fill.setFill()
             path.fill()
             NSColor.black.setStroke()
             path.lineWidth = 1
             path.stroke()
 
+            // Dark viridis tones need light text; the pale end needs dark text.
+            let ink: NSColor = fill.perceivedBrightness < 0.55 ? .white : .black
+            let labelAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: ink,
+                .paragraphStyle: para,
+            ]
+            let countAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 8),
+                .foregroundColor: ink.withAlphaComponent(0.7),
+                .paragraphStyle: para,
+            ]
+
             let labelH: CGFloat = 18
             let countH: CGFloat = 12
-            let blockH = labelH + countH
-            let centerY = key.frame.minY + (key.frame.height - blockH) / 2
+            let centerY = key.frame.minY + (key.frame.height - (labelH + countH)) / 2
 
             let labelRect = NSRect(x: key.frame.minX, y: centerY + countH,
                                    width: key.frame.width, height: labelH)
@@ -70,6 +78,18 @@ final class KeyboardView: NSView {
                 "\(count)".draw(in: countRect, withAttributes: countAttrs)
             }
         }
+    }
+
+    /// Uniform scale + centring that maps `KeyboardLayout.canvasSize` onto `bounds`.
+    private func fitCanvasTransform() -> NSAffineTransform {
+        let canvas = KeyboardLayout.canvasSize
+        let transform = NSAffineTransform()
+        guard canvas.width > 0, canvas.height > 0 else { return transform }
+        let scale = min(bounds.width / canvas.width, bounds.height / canvas.height)
+        transform.translateX(by: (bounds.width - canvas.width * scale) / 2,
+                             yBy: (bounds.height - canvas.height * scale) / 2)
+        transform.scale(by: scale)
+        return transform
     }
 
     private func color(for count: Int) -> NSColor {
@@ -89,5 +109,13 @@ final class KeyboardView: NSView {
             blue:  c1.b + (c2.b - c1.b) * t,
             alpha: 1.0
         )
+    }
+}
+
+private extension NSColor {
+    // Rec. 601 luma; good enough to pick between black and white ink.
+    var perceivedBrightness: CGFloat {
+        guard let rgb = usingColorSpace(.sRGB) else { return 1 }
+        return 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
     }
 }

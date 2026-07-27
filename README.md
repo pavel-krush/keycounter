@@ -41,10 +41,14 @@ heatmap and per-hour / per-day bar charts. Written in Swift, no Xcode project
 - **Live heatmap** of a full keyboard (viridis gradient, 95th-percentile clamp
   so Backspace doesn't drown out everything else).
 - **Bar graphs** — per-hour totals for today, or per-day totals for the last 30 days.
-- **Today / All-Time toggle.**
+- **Today / All-Time toggle** — All-Time keeps counting even after old days are
+  pruned, because their totals are folded into a lifetime rollup.
 - **Persistent** per-day storage in `~/Library/Application Support/KeyCounter/`.
-- **30-day retention** with automatic pruning.
-- **Background-friendly**: closing the window hides it; the tracker keeps running.
+- **30-day retention** of per-day detail, with automatic pruning.
+- **Resizable window** — the keyboard scales to fit; size and position are
+  remembered between launches.
+- **Background-friendly**: closing the window hides it; the tracker keeps
+  running and stops redrawing while hidden.
 
 ![KeyCounter screenshot](screenshot.png)
 
@@ -114,7 +118,8 @@ Until you grant permission the title bar reads
   - With **Today**: 24 bars, one per hour of today.
   - With **All Time**: 30 bars, one per day for the last 30 days.
 - **Show All Time / Show Today**: switches between today's stats and the
-  aggregate over the retained 30-day window.
+  lifetime aggregate. (The per-day graph still only reaches back 30 days —
+  that's all the per-day detail that is kept.)
 
 Closing the window **hides** it. The tracker keeps running. Reopen via the
 Dock icon, or quit via **⌘Q** / `Quit KeyCounter` in the app menu.
@@ -127,8 +132,11 @@ Dock icon, or quit via **⌘Q** / `Quit KeyCounter` in the app menu.
    auto-repeats, and special-cases Caps Lock.
 3. Each unique press is recorded into `Store` under today's date, with a
    per-keycode counter and an hour-of-day bucket.
-4. A 0.1s timer repaints the active view; a 60s timer flushes the store to
-   disk atomically; a 2s timer re-arms the tap if macOS ever disables it.
+4. A 0.2s timer repaints the active view, but only when the counters actually
+   changed and the window is on screen; a 60s timer flushes the store to disk
+   atomically (skipped when nothing changed); a 2s timer re-arms the tap if
+   macOS ever disables it. The tap also re-arms itself immediately from its own
+   callback when macOS sends `tapDisabledBy…`.
 
 ## Privacy
 
@@ -136,7 +144,8 @@ Dock icon, or quit via **⌘Q** / `Quit KeyCounter` in the app menu.
 - 100% local: nothing leaves the machine.
 - Storage: a single JSON file at
   `~/Library/Application Support/KeyCounter/keycounter_data.json`.
-  Older than 30 days is pruned automatically.
+  Per-day detail older than 30 days is pruned automatically; only its
+  anonymous totals survive in the `lifetime` rollup.
 
 ## Project Layout
 
