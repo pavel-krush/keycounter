@@ -1,14 +1,11 @@
 # KeyCounter for macOS
 
-> **Help wanted with macOS deployment!** I'm not familiar with the macOS
-> app distribution story — code signing, notarization, Accessibility
-> permission persistence, entitlements, Gatekeeper, DMG packaging,
-> Developer ID certificates, any of it. The current `build.sh` /
-> `setup_signing.sh` / `build_dmg.sh` scripts are a best-effort guess and
-> almost certainly wrong or fragile in places. If you know this corner of
-> the platform, PRs and advice are very welcome — especially anything
-> that makes Accessibility permission survive rebuilds reliably and lets
-> the app be distributed to other people without scary warnings.
+> **Help wanted with macOS distribution!** The app now builds as a normal
+> Xcode project (`make` / `xcodebuild`), but it is signed with a
+> *self-signed* certificate — it is not notarized and has no Developer ID,
+> so other people get Gatekeeper warnings. If you know this corner of the
+> platform, PRs and advice on notarization, Developer ID setup and
+> Gatekeeper-clean DMGs are very welcome.
 
 ## This is not spyware
 
@@ -32,8 +29,8 @@ a week, which hour of the day you type the most. Numbers. Everyone loves
 numbers. Love the numbers.
 
 A macOS app that tracks every key you press and visualises it as a keyboard
-heatmap and per-hour / per-day bar charts. Written in Swift, no Xcode project
-— just `./build.sh`.
+heatmap and per-hour / per-day bar charts. Plain AppKit, no third-party
+dependencies, standard Xcode project — `make` builds it.
 
 ## Features
 
@@ -54,49 +51,64 @@ heatmap and per-hour / per-day bar charts. Written in Swift, no Xcode project
 
 ## Requirements
 
-- macOS 10.14 or later
-- Xcode Command Line Tools (for `swiftc`)
+- macOS 12 or later
+- Xcode (full install — `xcodebuild` drives the build)
 - Accessibility permission for the event tap
 - ImageMagick (only if you want to regenerate the icon)
 
 ## Install
 
-### 1. Install Xcode Command Line Tools (if needed)
+### 1. (Optional, recommended) Create a stable signing identity
 
 ```bash
-xcode-select --install
-```
-
-### 2. (Optional, recommended) Create a stable signing identity
-
-```bash
-./setup_signing.sh
+make signing-identity
 ```
 
 This creates a self-signed `KeyCounter Self-Signed` cert in your login
-keychain. Without it the app is signed ad-hoc, and macOS revokes the
-Accessibility permission every time you rebuild.
+keychain and the build picks it up automatically. Without it the app is
+signed ad-hoc, and macOS revokes the Accessibility permission every time
+you rebuild.
 
-### 3. Build
-
-```bash
-./build.sh
-```
-
-Produces `KeyCounter.app` in the project directory.
-
-### 4. (Optional) Package as DMG
+### 2. Build
 
 ```bash
-./build_dmg.sh
+make            # Debug   → build/Debug/KeyCounter.app
+make release    # Release → build/Release/KeyCounter.app
 ```
+
+### 3. Install or package
+
+```bash
+make install    # copy the Release build to /Applications
+make dmg        # wrap the Release build into KeyCounter.dmg
+```
+
+Everything `make` can do:
+
+| Target | What it does |
+| --- | --- |
+| `make` / `make debug` | Debug build into `build/Debug/` |
+| `make release` | Optimised, signed build into `build/Release/` |
+| `make run` | Build Debug, quit any running instance, launch |
+| `make install` | Copy the Release build to `/Applications` |
+| `make dmg` | Build Release and produce `KeyCounter.dmg` |
+| `make icon` | Regenerate the icon into the asset catalog |
+| `make signing-identity` | One-time self-signed certificate setup |
+| `make xcode` | Open the project in Xcode |
+| `make clean` | Remove `build/` and the DMG |
+| `make help` | List the targets |
+
+Xcode works too — `open KeyCounter.xcodeproj` and press ⌘R. The `KeyCounter`
+scheme is shared, so it shows up without any per-user setup.
 
 ## Usage
 
 ### Launching
 
 ```bash
-open KeyCounter.app
+make run
+# or, after make install:
+open /Applications/KeyCounter.app
 ```
 
 ### First run — permissions
@@ -151,19 +163,25 @@ Dock icon, or quit via **⌘Q** / `Quit KeyCounter` in the app menu.
 
 ```
 keycounter/
-├── main.swift           # NSApplication entry point
-├── AppDelegate.swift    # Window, menu, timers, view wiring
-├── EventTracker.swift   # CGEvent tap + Accessibility handling
-├── Store.swift          # Per-day persistence, retention, JSON I/O
-├── Layout.swift         # Static keyboard layout (KeyRect array)
-├── HeatmapView.swift    # Keyboard heatmap rendering
-├── GraphView.swift      # Bar-chart rendering
-├── Info.plist           # Bundle metadata
-├── build.sh             # swiftc + code-sign → KeyCounter.app
-├── build_dmg.sh         # Wraps the .app in a .dmg
-├── generate_icon.sh     # ImageMagick → AppIcon.icns
-├── setup_signing.sh     # One-time self-signed identity setup
-└── AppIcon.icns         # App icon
+├── KeyCounter.xcodeproj/        # the project; shared KeyCounter scheme
+├── Makefile                     # xcodebuild wrappers (see make help)
+├── KeyCounter.entitlements       # not sandboxed — a tap needs the real session
+├── Sources/KeyCounter/
+│   ├── main.swift               # NSApplication entry point
+│   ├── AppDelegate.swift        # Window, menu, timers, view wiring
+│   ├── EventTracker.swift       # CGEvent tap + Accessibility handling
+│   ├── Store.swift              # Per-day persistence, retention, JSON I/O
+│   ├── Layout.swift             # Static keyboard layout (KeyRect array)
+│   ├── HeatmapView.swift        # Keyboard heatmap rendering
+│   └── GraphView.swift          # Bar-chart rendering
+├── Resources/
+│   ├── Info.plist               # Bundle metadata ($(…) from build settings)
+│   └── Assets.xcassets/         # AppIcon image set
+└── Scripts/
+    ├── generate_icon.sh         # ImageMagick → AppIcon.appiconset
+    ├── make_dmg.sh              # .app → .dmg
+    ├── setup_signing.sh         # One-time self-signed identity setup
+    └── generate_icon.py         # Legacy PIL twin of generate_icon.sh
 ```
 
 ## Troubleshooting
@@ -173,8 +191,27 @@ Grant it in **System Settings → Privacy & Security → Accessibility**.
 No restart needed — the tap auto-arms within 2 seconds.
 
 **Permission gets revoked on every rebuild**
-You're using ad-hoc signing. Run `./setup_signing.sh` once, then `./build.sh`
-again.
+You're using ad-hoc signing. Run `make signing-identity` once, then rebuild.
+
+**The permission is granted in System Settings, but the app still says
+"waiting for Accessibility permission…"**
+macOS stores the grant together with a code requirement — the bundle ID *plus
+the exact signing certificate*. A build signed by anything else (ad-hoc, or a
+freshly created certificate) does not satisfy it, and because a record already
+exists no new prompt ever appears. Check what the stored record demands:
+
+```bash
+sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+  "select hex(csreq) from access where client='com.keycounter.app';" \
+  | xxd -r -p > /tmp/csreq.bin && csreq -r /tmp/csreq.bin -t
+```
+
+Then either rebuild with the certificate it names, or forget the record and
+start over with `tccutil reset Accessibility com.keycounter.app`.
+
+**`xcodebuild failed to load a required plug-in`**
+Xcode's system components are out of date relative to `Xcode.app`. Run
+`sudo xcodebuild -runFirstLaunch` once.
 
 **Events stop being captured**
 macOS sometimes disables the tap (sleep, security events). The 2-second

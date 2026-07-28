@@ -5,9 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 KeyCounter is a macOS app that monitors global keyboard events via the CGEvent
-tap API and visualises them. It runs as a proper `.app` bundle, not an Xcode
-project — sources are compiled directly with `swiftc` from a handful of `.swift`
-files.
+tap API and visualises them. Plain AppKit, no third-party dependencies, built
+from a standard Xcode project driven by a `Makefile`.
 
 Features:
 - Real-time keyboard heatmap (viridis gradient, 95th-percentile clamp).
@@ -20,43 +19,66 @@ Features:
 
 ## Build & Development Commands
 
-**Build the application:**
+Everything goes through the `Makefile`, which wraps `xcodebuild`. Run
+`make help` for the list; the ones that matter:
+
 ```bash
-./build.sh
+make                  # Debug   → build/Debug/KeyCounter.app
+make release          # Release → build/Release/KeyCounter.app
+make run              # Debug build, quit the running instance, launch
+make install          # copy the Release build to /Applications
+make dmg              # Release build → KeyCounter.dmg
+make icon             # regenerate the icon into the asset catalog (ImageMagick)
+make signing-identity # one-time self-signed certificate setup
+make clean
 ```
 
-Creates a `KeyCounter.app` bundle with:
-- Compiled binary in `Contents/MacOS/keycounter`
-- App icon (`AppIcon.icns`) in `Contents/Resources/`
-- `Info.plist` with bundle metadata
-- Code-signs with `KeyCounter Self-Signed` identity if available (run
-  `./setup_signing.sh` once to create it — this is what keeps Accessibility
-  permission across rebuilds), otherwise falls back to ad-hoc signing.
+Both configurations sign with the `KeyCounter Self-Signed` identity when it is
+in the keychain, otherwise ad-hoc with a warning. A stable signature is what
+keeps the Accessibility grant alive across rebuilds; the detection lives in the
+`xcbuild` macro in the `Makefile`, not in the project settings (the project
+defaults to `CODE_SIGN_IDENTITY = "-"` so a fresh clone builds anywhere).
 
-**Generate/regenerate the app icon:**
-```bash
-./generate_icon.sh
-```
-Creates a retro keyboard-key styled icon using ImageMagick.
+**Do not "fix" that detection to use `security find-identity -v`.** A
+self-signed certificate is always reported as `CSSMERR_TP_NOT_TRUSTED`, so the
+valid-only listing hides it and every build silently falls back to ad-hoc —
+which breaks Accessibility. `codesign` signs with an untrusted self-signed
+identity perfectly well; only the listing is picky.
 
-**Package as DMG:**
-```bash
-./build_dmg.sh
-```
+`xcodebuild` needs a full Xcode. If it dies with `failed to load a required
+plug-in`, the system components are stale relative to `Xcode.app`:
+`sudo xcodebuild -runFirstLaunch`.
 
-**Run the application:**
-```bash
-open KeyCounter.app
-# or directly:
-./KeyCounter.app/Contents/MacOS/keycounter
-```
+### Project structure
+
+- **KeyCounter.xcodeproj** — hand-maintained `project.pbxproj` with explicit
+  file references (no synchronized folders), plus a shared scheme in
+  `xcshareddata/xcschemes` so CLI builds need no per-user state. **A new source
+  file has to be added to the project**, either via Xcode or by adding a
+  `PBXFileReference` + `PBXBuildFile` + an entry in the Sources phase by hand.
+- **Sources/KeyCounter/** — all Swift sources.
+- **Resources/** — `Info.plist` (values come from build settings via
+  `$(PRODUCT_BUNDLE_IDENTIFIER)` etc.) and `Assets.xcassets` with the AppIcon
+  image set. `CFBundleIconName` + `ASSETCATALOG_COMPILER_APPICON_NAME` replace
+  the old loose `AppIcon.icns`.
+- **KeyCounter.entitlements** — sandbox explicitly off. A sandboxed app cannot
+  create a session-level event tap, so this must stay that way. Hardened
+  runtime is on, which does not affect the tap (Accessibility is TCC, not an
+  entitlement).
+- **Scripts/** — `generate_icon.sh`, `make_dmg.sh`, `setup_signing.sh`. All are
+  invoked through `make`; `generate_icon.py` is a redundant PIL-based twin of
+  the shell version, kept only for reference.
+
+Build settings worth knowing: `MACOSX_DEPLOYMENT_TARGET = 12.0` (needed by
+`applicationSupportsSecureRestorableState`), `SWIFT_VERSION = 5.0` — Swift 6
+language mode would require real concurrency annotation work around the C
+event-tap callback and the `Timer` closures.
 
 ## Architecture
 
-The app is split into small files, each holding one focused type. `build.sh`
-compiles `./*.swift` as one whole module, so source order does not matter.
+The app is split into small files, each holding one focused type.
 
-### Files
+### Files (all under `Sources/KeyCounter/`)
 
 - **main.swift** — `NSApplication` entry point. Creates `AppDelegate`, sets
   `.regular` activation policy, runs the app.
@@ -143,9 +165,15 @@ All in `AppDelegate.startTimers()`, kept in a `timers` array:
   permission is missing and just shows "waiting for Accessibility permission"
   in the title; `ensureRunning()` polls so granting permission in System
   Settings activates the tap without a restart.
-- **Code signing identity**: use `setup_signing.sh` to create a persistent
+- **Code signing identity**: `make signing-identity` creates a persistent
   self-signed cert. Without it, TCC re-prompts after every rebuild because
-  the ad-hoc signature changes.
+  the ad-hoc signature changes. TCC also keys off the bundle path, so a build
+  in `build/Debug` and a copy in `/Applications` are granted separately —
+  don't change `PRODUCT_BUNDLE_IDENTIFIER` (`com.keycounter.app`) unless you
+  want to re-grant everything.
+- **NSSupportsSuddenTermination is false** in `Info.plist` on purpose: sudden
+  termination would skip `applicationWillTerminate`, dropping up to a minute
+  of unsaved counters.
 - **Memory bridge**: `CGEvent.tapCreate` callback receives an opaque
   `userInfo`; we bridge via `Unmanaged.passUnretained(self).toOpaque()` /
   `Unmanaged<EventTracker>.fromOpaque(refcon).takeUnretainedValue()`.

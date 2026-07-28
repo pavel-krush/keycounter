@@ -1,7 +1,20 @@
 /.claude
+
+# Build products
+/build/
+/KeyCounter.dmg
+/KeyCounter.app
+DerivedData/
+
+# Xcode per-user state (the shared scheme in xcshareddata is committed)
+xcuserdata/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+
+# Runtime leftovers from the pre-Xcode build scripts
 /keycounter
 /keycounter_stats_*.txt
 /keycounter_data.json
-/KeyCounter.app
-/KeyCounter.dmg
 /AppIcon.iconset
+
+.DS_Store

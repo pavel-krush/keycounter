@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The App Sandbox forbids session-level CGEvent taps outright, so this app
+	     cannot be sandboxed. Accessibility access is granted by the user via TCC
+	     (System Settings → Privacy & Security → Accessibility), not by an
+	     entitlement. -->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

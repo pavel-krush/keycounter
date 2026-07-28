@@ -64,6 +64,6 @@ security set-key-partition-list \
 
 echo ""
 echo "Done. Verify with:"
-echo "  security find-certificate -c '$IDENTITY' | head"
+echo "  security find-identity -v -p codesigning | grep '$IDENTITY'"
 echo ""
-echo "Now rebuild: ./build.sh"
+echo "Now rebuild: make release"
